@@ -20,6 +20,7 @@ import {
 } from '@/lib/charge-core';
 import type { Customer } from '@/lib/types';
 import { fullName } from '@/lib/format';
+import { isMonthlyBilled } from '@/lib/monthly-billing';
 
 export const dynamic = 'force-dynamic';
 
@@ -124,6 +125,13 @@ export async function POST(request: Request) {
 
   for (const c of customers) {
     const name = fullName(c);
+
+    // Monthly clients pay for the month in one charge (/api/charge/month). A
+    // weekly charge here would bill a week the monthly charge also covers.
+    if (isMonthlyBilled(c)) {
+      results.push({ name, status: 'skipped', reason: 'Bills monthly, use Charge month on the client page' });
+      continue;
+    }
 
     const chargeAmount = overrides.get(c.id) ?? c.price_per_visit ?? 0;
     if (!chargeAmount) {

@@ -9,6 +9,7 @@ import { UndoPaidButton } from '@/components/invoices/UndoPaidButton';
 import { supabaseServer } from '@/lib/supabase';
 import { money, phone as fmtPhone, fullName, initials, shortDate, dayMonth } from '@/lib/format';
 import type { Customer, Dog, Appointment, Invoice, Payment, ServiceLog } from '@/lib/types';
+import { isMonthlyBilled } from '@/lib/monthly-billing';
 
 export const dynamic = 'force-dynamic';
 
@@ -89,6 +90,7 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
                 stripeCustomerId={client.stripe_customer_id}
                 hasCard={Boolean(client.stripe_payment_method_id)}
                 price={client.price_per_visit ?? undefined}
+                monthly={isMonthlyBilled(client)}
               />
               <ClientForm client={client} />
             </div>

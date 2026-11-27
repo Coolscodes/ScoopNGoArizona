@@ -22,6 +22,7 @@ import { supabaseServer } from '@/lib/supabase';
 import { currentWeek, dueDateFor } from '@/lib/charge-core';
 import { fullName, BUSINESS_TZ } from '@/lib/format';
 import type { Customer } from '@/lib/types';
+import { isMonthlyBilled } from '@/lib/monthly-billing';
 
 export const dynamic = 'force-dynamic';
 
@@ -98,6 +99,13 @@ async function generate(request: Request) {
 
   for (const c of customers) {
     const name = fullName(c);
+
+    // Monthly clients are billed once a month from their client page, so a
+    // weekly invoice would sit there looking unpaid.
+    if (isMonthlyBilled(c)) {
+      results.push({ name, status: 'skipped (bills monthly)' });
+      continue;
+    }
 
     if (existingIds.has(c.id)) {
       results.push({ name, status: 'skipped (already invoiced this week)' });

@@ -112,7 +112,7 @@ export function weekdayName(iso: string): string {
   });
 }
 
-function weekLabelFor(mondayISO: string): string {
+export function weekLabelFor(mondayISO: string): string {
   const end = addDaysISO(mondayISO, 6);
   return `${dayLabel(mondayISO)} to ${dayLabel(end)}, ${mondayISO.slice(0, 4)}`;
 }

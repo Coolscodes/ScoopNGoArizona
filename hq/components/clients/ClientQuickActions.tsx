@@ -16,6 +16,7 @@ export function ClientQuickActions({
   stripeCustomerId,
   hasCard,
   price,
+  monthly = false,
 }: {
   customerId: string;
   customerName: string;
@@ -23,6 +24,7 @@ export function ClientQuickActions({
   stripeCustomerId?: string;
   hasCard: boolean;
   price?: number;
+  monthly?: boolean; // "bill monthly" flag: Charge month replaces Charge now
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -54,6 +56,72 @@ export function ClientQuickActions({
       if (data.charged) toast(`Charged ${customerName}`);
       else if (data.failed) toast(`Charge failed: ${data.results?.[0]?.reason || 'declined'}`, 'error');
       else toast(`Skipped: ${data.results?.[0]?.reason || 'no charge made'}`, 'info');
+      router.refresh();
+    } catch {
+      toast('Charge failed', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Monthly clients: ask the server what the month comes to, show it, and only
+  // charge on a yes. The server recomputes the amount on the charge itself, so
+  // what is confirmed here can never be more than the schedule says.
+  async function chargeMonth() {
+    if (!hasCard) {
+      toast('No card on file, send a setup link first', 'error');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/charge/month?customer_id=${encodeURIComponent(customerId)}`);
+      const bill = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        month?: string;
+        label?: string;
+        amount?: number;
+        visit_dates?: string[];
+        carried_over?: string[];
+      };
+      if (!res.ok) {
+        toast(bill.error || 'Could not work out the month', 'error');
+        return;
+      }
+      if (!bill.amount || !bill.visit_dates?.length) {
+        toast(`Nothing to charge for ${bill.label}. Every visit is already paid.`, 'info');
+        return;
+      }
+      const day = (d: string) =>
+        new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+      const carried = bill.carried_over?.length
+        ? `\n\nIncludes ${bill.carried_over.map(day).join(', ')} from before ${bill.label}, which was never paid.`
+        : '';
+      const ok = window.confirm(
+        `Charge ${customerName} $${bill.amount.toFixed(2)} for ${bill.label}?\n\n` +
+          `${bill.visit_dates.length} visits: ${bill.visit_dates.map(day).join(', ')}${carried}`
+      );
+      if (!ok) return;
+
+      const charge = await fetch('/api/charge/month', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customer_id: customerId, month: bill.month }),
+      });
+      const data = (await charge.json().catch(() => ({}))) as {
+        error?: string;
+        amount?: number;
+        problems?: string[];
+      };
+      if (!charge.ok) {
+        toast(data.error || 'Charge failed', 'error');
+        return;
+      }
+      toast(
+        data.problems?.length
+          ? `Charged $${data.amount?.toFixed(2)}, but check: ${data.problems[0]}`
+          : `Charged ${customerName} $${data.amount?.toFixed(2)} for ${bill.label}`,
+        data.problems?.length ? 'error' : 'success'
+      );
       router.refresh();
     } catch {
       toast('Charge failed', 'error');
@@ -125,9 +193,21 @@ export function ClientQuickActions({
 
   return (
     <div className="flex items-center gap-2 flex-wrap">
-      <Button variant="primary" size="sm" disabled={busy || !hasCard} onClick={chargeNow}>
-        {busy ? 'Working…' : 'Charge now'}
-      </Button>
+      {monthly ? (
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={busy || !hasCard}
+          onClick={chargeMonth}
+          title="Bills monthly: charges every unpaid visit this month (next month from the 25th on)"
+        >
+          {busy ? 'Working…' : 'Charge month'}
+        </Button>
+      ) : (
+        <Button variant="primary" size="sm" disabled={busy || !hasCard} onClick={chargeNow}>
+          {busy ? 'Working…' : 'Charge now'}
+        </Button>
+      )}
       <RecordPaymentButton
         customerId={customerId}
         customerName={customerName}
