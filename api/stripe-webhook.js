@@ -106,6 +106,46 @@ export default async function handler(req, res) {
       }
     }
 
+    // HQ signup links (hq/app/api/signup/link) are payment sessions that keep the
+    // card via setup_future_usage. Stripe saves it on its side, but HQ reads
+    // stripe_payment_method_id from Supabase to know there is a card on file, so
+    // copy it over the moment the payment lands. The covered weeks are still
+    // booked by "Check signup payment" in HQ; this only saves the card.
+    if (
+      session.mode === 'payment' &&
+      session.metadata?.signup === 'true' &&
+      session.payment_status === 'paid' &&
+      customer_id &&
+      session.customer &&
+      session.payment_intent
+    ) {
+      const piId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
+      const stripeCustomerId = typeof session.customer === 'string' ? session.customer : session.customer?.id;
+      try {
+        const piRes = await fetch(`https://api.stripe.com/v1/payment_intents/${piId}`, {
+          headers: { 'Authorization': `Bearer ${process.env.STRIPE_SECRET_KEY}` },
+        });
+        const pi = await piRes.json();
+        const pmId = typeof pi.payment_method === 'string' ? pi.payment_method : pi.payment_method?.id;
+        if (pmId) {
+          await fetch(`https://api.stripe.com/v1/customers/${stripeCustomerId}`, {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${process.env.STRIPE_SECRET_KEY}`,
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: `invoice_settings[default_payment_method]=${pmId}`,
+          });
+          await supabase(`customers?id=eq.${customer_id}`, 'PATCH', {
+            stripe_payment_method_id: pmId,
+            stripe_customer_id: stripeCustomerId,
+          });
+        }
+      } catch {
+        // The money is in either way. "Check signup payment" in HQ saves the card too.
+      }
+    }
+
     // 1. Mark invoice paid (admin-generated payment links) AND record the
     // payment itself so the books show how and when the money arrived.
     if (invoice_id) {
