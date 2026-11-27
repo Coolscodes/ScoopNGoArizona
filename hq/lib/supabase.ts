@@ -28,6 +28,16 @@ export function supabaseServer(): SupabaseClient {
   if (_admin) return _admin;
   _admin = createClient(SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY || '', {
     auth: { persistSession: false, autoRefreshToken: false },
+    // Never let Next.js cache a database read. supabase-js talks to PostgREST over
+    // fetch, and Next caches GET fetches unless told not to. The daily cron (no
+    // cookies, so nothing marks it dynamic) was being served stale reads from
+    // about 2026-11-05: its "does this visit already exist?" check kept coming
+    // back empty, so it inserted a fresh copy of every visit each morning, and
+    // its client list was frozen, so new signups never got visits generated.
+    global: {
+      fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+        fetch(input, { ...init, cache: 'no-store' }),
+    },
   });
   return _admin;
 }
