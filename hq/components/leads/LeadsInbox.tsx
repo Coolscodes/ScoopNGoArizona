@@ -164,7 +164,11 @@ export function LeadsInbox({ leads }: { leads: Lead[] }) {
           </thead>
           <tbody>
             {rows.map((l) => (
-              <tr key={l.id} className="hover:bg-[#fafafa] align-top">
+              <tr
+                key={l.id}
+                id={`lead-${l.id}`}
+                className="hover:bg-[#fafafa] target:bg-[#f1f7e2] scroll-mt-24 align-top"
+              >
                 <Td>
                   <div className="flex items-center gap-3">
                     <Avatar initials={initials(l)} className="w-9 h-9 text-xs" />

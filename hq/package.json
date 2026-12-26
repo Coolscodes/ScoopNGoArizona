@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "node --import tsx --test tests/meta-lead.test.ts",
+    "import-meta-leads": "node --env-file=.env.local --import tsx scripts/import-meta-leads.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.109.0",
@@ -30,6 +32,7 @@
     "eslint-config-next": "^14.2.5",
     "postcss": "^8.4.40",
     "tailwindcss": "^3.4.7",
+    "tsx": "^4.23.16",
     "typescript": "^5.5.4"
   }
 }

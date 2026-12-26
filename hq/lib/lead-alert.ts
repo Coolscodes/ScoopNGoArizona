@@ -28,6 +28,9 @@ export interface LeadAlert {
   dogs: string;
   frequency: string;
   suspectPhone: boolean;
+  campaign?: string;
+  /** Opens this lead in HQ. */
+  hqUrl?: string;
 }
 
 function fullName(lead: LeadAlert, fallback: string): string {
@@ -57,7 +60,10 @@ export function replyText(lead: LeadAlert): string {
 // Every value in the HTML below is typed by a stranger into a Facebook form, so
 // none of it is trusted. An unescaped angle bracket in a name would at best break
 // the layout of the one email that has to be readable in a hurry.
-function esc(s: string): string {
+//
+// Exported so the follow-up emails escape identically. Escaping is the one thing
+// that must never be reimplemented per file.
+export function esc(s: string): string {
   return s
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -84,6 +90,8 @@ export function alertText(lead: LeadAlert): string {
     ``,
     `Submitted: ${submittedAt(lead)} Phoenix`,
   ];
+  if (lead.campaign) lines.push(`Campaign:  ${lead.campaign}`);
+  if (lead.hqUrl) lines.push(`Open in HQ: ${lead.hqUrl}`);
   if (isOneTime(lead)) {
     lines.push(``, `Note: they picked a one time cleanup, which does not qualify`);
     lines.push(`for the free first cleanup. Quote the one time price, then offer`);
@@ -121,6 +129,8 @@ export function alertHtml(lead: LeadAlert): string {
     ['Frequency', esc(lead.frequency || '(none)')],
     ['Submitted', `${esc(submittedAt(lead))} Phoenix`],
   ];
+  if (lead.campaign) rows.push(['Campaign', esc(lead.campaign)]);
+  if (lead.hqUrl) rows.push(['HQ', `<a href="${esc(lead.hqUrl)}">Open this lead</a>`]);
 
   const table = rows
     .map(
@@ -175,5 +185,7 @@ export function alertSms(lead: LeadAlert): string {
   const where = [lead.city, lead.zip].filter(Boolean).join(' ');
   const what = [lead.dogs, lead.frequency].filter(Boolean).join(', ');
   const contact = lead.suspectPhone ? `${lead.email} (bad ph)` : lead.phone || lead.email;
-  return `LEAD: ${fullName(lead, 'No name')}, ${where}. ${what}. ${contact}`.slice(0, 155);
+  // Campaign goes last so it is the first thing the limit cuts.
+  const from = lead.campaign ? `. ${lead.campaign}` : '';
+  return `LEAD: ${fullName(lead, 'No name')}, ${where}. ${what}. ${contact}${from}`.slice(0, 155);
 }

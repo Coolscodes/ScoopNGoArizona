@@ -16,6 +16,7 @@ const PUBLIC_PREFIXES = [
   '/api/cron', // daily cron orchestrator (CRON_SECRET)
   '/api/jobs/', // recurring-visit generator (CRON_SECRET)
   '/api/auto-invoice', // invoice cron (CRON_SECRET)
+  '/api/leads/meta', // Meta lead webhook (X-Lead-Secret), staff /api/leads stays protected
   '/api/automations/run', // automations cron (CRON_SECRET), staff /api/automations stays protected
 ];
 
