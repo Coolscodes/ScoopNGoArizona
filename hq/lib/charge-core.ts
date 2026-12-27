@@ -159,6 +159,7 @@ async function sendFailureEmail(
 export async function sendReceiptEmail(c: Customer, receipt: ReceiptDetails): Promise<boolean> {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) return false;
+  const to = c.email?.trim() || OWNER_EMAIL;
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -168,7 +169,10 @@ export async function sendReceiptEmail(c: Customer, receipt: ReceiptDetails): Pr
       },
       body: JSON.stringify({
         from: FROM,
-        to: c.email?.trim() || OWNER_EMAIL,
+        to,
+        // The business keeps a copy of every client receipt. Hidden from the
+        // client, and skipped when the receipt is already going to the owner.
+        ...(to.toLowerCase() === OWNER_EMAIL ? {} : { bcc: OWNER_EMAIL }),
         reply_to: OWNER_EMAIL,
         ...renderReceipt(c, receipt),
       }),

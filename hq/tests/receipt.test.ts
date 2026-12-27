@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { chargeCustomerForWeek, sendReceiptEmail, weekFromPeriodStart } from '../lib/charge-core';
 import type { Customer } from '../lib/types';
 
-type Mail = { to: string; subject: string; html: string };
+type Mail = { to: string; bcc?: string; subject: string; html: string };
 let sent: Mail[] = [];
 let mode: 'ok' | 'refused' | 'down' = 'ok';
 
@@ -34,6 +34,7 @@ test('goes to the client when there is an email', async () => {
   await sendReceiptEmail(client(' pat@example.com '), receipt);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, 'pat@example.com');
+  assert.equal(sent[0].bcc, 'scoopngoarizona@gmail.com');
   assert.match(sent[0].subject, /^Your Scoop N Go Arizona receipt, \$80\.00$/);
   assert.match(sent[0].html, /\$80\.00/);
   assert.match(sent[0].html, /Jan 4, Jan 13/);
@@ -45,6 +46,7 @@ test('without an email the owner is told the client got nothing', async () => {
   assert.equal(sent.length, 4);
   for (const m of sent) {
     assert.equal(m.to, 'scoopngoarizona@gmail.com');
+    assert.equal(m.bcc, undefined); // no second copy of the same email
     assert.match(m.subject, /^No email on file for Pat Test/);
   }
 });
