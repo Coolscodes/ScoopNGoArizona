@@ -149,12 +149,16 @@ export async function POST(request: Request) {
     if (logError) throw logError;
 
     // 3) Flip the appointment to completed (if one was specified).
+    let serviceDate: string | null = null;
     if (input.appointmentId) {
-      const { error: apptError } = await sb
+      const { data: appt, error: apptError } = await sb
         .from('appointments')
         .update({ status: 'completed' })
-        .eq('id', input.appointmentId);
+        .eq('id', input.appointmentId)
+        .select('scheduled_at')
+        .maybeSingle();
       if (apptError) throw apptError;
+      serviceDate = (appt as { scheduled_at: string } | null)?.scheduled_at ?? null;
     }
 
     // 4) Charge-on-completion for opted-in clients, unless the tech marked
@@ -162,7 +166,7 @@ export async function POST(request: Request) {
     //    completion (the failure email + AR invoice handle follow-up).
     let chargeOutcome: AutoChargeOutcome | null = null;
     if (!input.no_charge) {
-      chargeOutcome = await autoChargeOnCompletion(input.customer_id);
+      chargeOutcome = await autoChargeOnCompletion(input.customer_id, serviceDate);
     }
 
     return NextResponse.json(

@@ -18,6 +18,7 @@ import { supabaseServer } from './supabase';
 import type { Customer, Invoice } from './types';
 import { fullName } from '@/lib/format';
 import { isMonthlyBilled } from './monthly-billing';
+import { mondayOfISO } from './signup-plan';
 import { renderReceipt, type ReceiptDetails } from './receipt-email';
 
 const OWNER_EMAIL = 'scoopngoarizona@gmail.com';
@@ -73,6 +74,11 @@ export function currentWeek(now: Date = new Date()): WeekInfo {
   const day = isoToUTC(todayStr).getUTCDay(); // 0=Sun, 1=Mon...
   const diffToMon = day === 0 ? -6 : 1 - day;
   return weekFromMondayISO(addDaysISO(todayStr, diffToMon));
+}
+
+// The Monday-to-Sunday week a calendar day falls in.
+export function weekOfDate(iso: string): WeekInfo {
+  return weekFromMondayISO(mondayOfISO(iso.slice(0, 10)));
 }
 
 // WeekInfo for a stored invoice period_start (YYYY-MM-DD). Works for any start
@@ -376,11 +382,14 @@ export interface AutoChargeOutcome {
 }
 
 // Called when a visit is marked completed (route page, dashboard, field tool).
+// serviceDate is the day the visit was scheduled for: closing out last week's
+// stop today must bill last week, not this one.
 // Charges the client's standing price IF they opted in (customers.auto_charge)
 // and the week isn't already paid. Never throws; completion must always succeed
 // even when billing has a problem.
 export async function autoChargeOnCompletion(
-  customerId: string
+  customerId: string,
+  serviceDate?: string | null
 ): Promise<AutoChargeOutcome> {
   try {
     const sb = supabaseServer();
@@ -397,7 +406,7 @@ export async function autoChargeOnCompletion(
     if (!c.stripe_customer_id) return { attempted: false, reason: 'No card on file' };
     if (!c.price_per_visit) return { attempted: false, reason: 'No price set' };
 
-    const week = currentWeek();
+    const week = serviceDate ? weekOfDate(serviceDate) : currentWeek();
     const { data: paid } = await sb
       .from('invoices')
       .select('id')
@@ -409,7 +418,7 @@ export async function autoChargeOnCompletion(
       return { attempted: false, reason: 'Already paid this week' };
     }
 
-    // A visit just happened, so this week is owed. Put it on the books as a
+    // A visit just happened, so its week is owed. Put it on the books as a
     // 'sent' invoice (if not already invoiced) BEFORE charging, so that when
     // the payment applies to an older owed week the current week's debt stays
     // visible instead of silently disappearing.

@@ -6,6 +6,7 @@
 // returned to the UI for a human to review.
 
 import Anthropic from '@anthropic-ai/sdk';
+import { WITH_SERVICE_DAY, serviceDay, type VisitLog } from './visits';
 import { supabaseServer } from './supabase';
 import { fullName, todayISO } from './format';
 
@@ -81,7 +82,7 @@ export async function getBusinessSnapshot(): Promise<BusinessSnapshot> {
         .gte('paid_at', `${today.slice(0, 8)}01`),
       db
         .from('service_logs')
-        .select('customer_id, completed_at, issue_flagged')
+        .select(`customer_id, completed_at, issue_flagged, ${WITH_SERVICE_DAY}`)
         .order('completed_at', { ascending: false })
         .limit(10),
     ]);
@@ -117,7 +118,7 @@ export async function getBusinessSnapshot(): Promise<BusinessSnapshot> {
     weekCollected: (paymentsRes.data ?? []).reduce((s, p) => s + (p.amount ?? 0), 0),
     recentVisits: (logsRes.data ?? []).map((v) => ({
       customer: name(v.customer_id),
-      completedAt: v.completed_at,
+      completedAt: serviceDay(v as unknown as VisitLog),
       issue: v.issue_flagged,
     })),
   };

@@ -5,13 +5,16 @@
 import { PageHeader } from '@/components/ui';
 import { supabaseServer } from '@/lib/supabase';
 import { todayISO, dayMonth } from '@/lib/format';
-import type { Appointment, ApptStatus, Customer } from '@/lib/types';
+import { weekOfDate } from '@/lib/charge-core';
+import { isMonthlyBilled } from '@/lib/monthly-billing';
+import type { Appointment, ApptStatus, Customer, Invoice } from '@/lib/types';
 import { RouteList, type RouteStop } from '@/components/route/RouteList';
 import { DaySelector } from '@/components/route/DaySelector';
 
 export const dynamic = 'force-dynamic';
 
-const ROUTE_STATUSES: ApptStatus[] = ['scheduled', 'completed'];
+// Skipped stops stay listed so an accidental Skip can be undone.
+const ROUTE_STATUSES: ApptStatus[] = ['scheduled', 'completed', 'skipped'];
 
 async function loadStops(date: string): Promise<RouteStop[]> {
   try {
@@ -28,12 +31,23 @@ async function loadStops(date: string): Promise<RouteStop[]> {
     const customerIds = Array.from(new Set(appointments.map((a) => a.customer_id)));
     const customerMap = new Map<string, Customer>();
     const dogCounts = new Map<string, number>();
+    const invoices = new Map<string, { status: string; amount: number }>();
 
     if (customerIds.length > 0) {
-      const [{ data: custs }, { data: dogs }] = await Promise.all([
+      const [{ data: custs }, { data: dogs }, { data: invs }] = await Promise.all([
         sb.from('customers').select('*').in('id', customerIds),
         sb.from('dogs').select('customer_id').in('customer_id', customerIds),
+        // Money for the week this route falls in, so a stop shows if it is paid.
+        sb
+          .from('invoices')
+          .select('customer_id, status, amount')
+          .in('customer_id', customerIds)
+          .eq('period_start', weekOfDate(date).periodStart),
       ]);
+      for (const i of (invs ?? []) as Pick<Invoice, 'customer_id' | 'status' | 'amount'>[]) {
+        if (invoices.get(i.customer_id)?.status === 'paid') continue;
+        invoices.set(i.customer_id, { status: i.status, amount: Number(i.amount) || 0 });
+      }
       for (const c of (custs ?? []) as Customer[]) customerMap.set(c.id, c);
       for (const d of (dogs ?? []) as { customer_id: string }[]) {
         dogCounts.set(d.customer_id, (dogCounts.get(d.customer_id) ?? 0) + 1);
@@ -72,11 +86,17 @@ async function loadStops(date: string): Promise<RouteStop[]> {
               zip: c.zip,
               phone: c.phone,
               gate_code: c.gate_code,
+              yard_notes: c.yard_notes,
+              email: c.email,
             }
           : null,
         dog_count: dogCounts.get(a.customer_id) ?? 0,
         flags: c?.flags ?? [],
         auto_charge: Boolean(c?.auto_charge),
+        price: Number(c?.price_per_visit) || 0,
+        has_card: Boolean(c?.stripe_payment_method_id),
+        bills_monthly: isMonthlyBilled(c),
+        invoice: invoices.get(a.customer_id) ?? null,
       };
     });
   } catch {
@@ -123,7 +143,13 @@ export default async function RoutePage({
         <DaySelector today={today} selected={date} />
       </div>
 
-      <RouteList key={date} date={date} initialStops={stops} activeCustomers={activeCustomers} />
+      <RouteList
+        key={date}
+        date={date}
+        week={{ start: weekOfDate(date).periodStart, label: weekOfDate(date).weekLabel }}
+        initialStops={stops}
+        activeCustomers={activeCustomers}
+      />
     </div>
   );
 }

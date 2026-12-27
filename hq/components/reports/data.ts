@@ -8,6 +8,8 @@
 
 import { supabaseServer } from '@/lib/supabase';
 import type { Customer } from '@/lib/types';
+import { todayISO } from '@/lib/format';
+import { countVisitsByWeek } from '@/lib/visits';
 
 export interface HeadlineMetrics {
   activeClients: number;
@@ -132,17 +134,20 @@ function daysBetween(a: Date, b: Date): number {
 export async function getReportsData(): Promise<ReportsData> {
   const sb = supabaseServer();
   const now = new Date();
+  // The Phoenix calendar day, so Sunday evening is not already next week.
+  const today = new Date(`${todayISO()}T00:00:00Z`);
 
   // Window bounds computed up front so all queries can run in parallel.
-  const sixMonthsAgoStart = monthStartISO(5, now).iso; // oldest of the 6 months we show
-  const eightWeeksAgoStart = addDaysISO(mondayOfWeek(now), -7 * 7); // oldest of the 8 weeks we show
+  const sixMonthsAgoStart = monthStartISO(5, today).iso; // oldest of the 6 months we show
+  const eightWeeksAgoStart = addDaysISO(mondayOfWeek(today), -7 * 7); // oldest of the 8 weeks we show
 
   const [
     customersRes,
     paymentsAllRes,
     invoicesUnpaidRes,
     leadsRes,
-    serviceLogsRes,
+    completedVisitsRes,
+    flaggedLogsRes,
     invoicesAllRes,
   ] = await Promise.all([
     safeRows<Customer>(() => sb.from('customers').select('*').eq('active', true)),
@@ -166,12 +171,17 @@ export async function getReportsData(): Promise<ReportsData> {
         .in('status', ['sent', 'overdue'])
     ),
     safeRows<{ id: string; status: string }>(() => sb.from('leads').select('id, status')),
-    safeRows<{ id: string; customer_id: string; completed_at: string; issue_flagged: boolean }>(
-      () =>
-        sb
-          .from('service_logs')
-          .select('id, customer_id, completed_at, issue_flagged')
-          .gte('completed_at', eightWeeksAgoStart)
+    // Visits are counted by the day they were scheduled for, not the moment
+    // Done was pressed. See lib/visits.ts.
+    safeRows<{ id: string; scheduled_at: string }>(() =>
+      sb
+        .from('appointments')
+        .select('id, scheduled_at')
+        .eq('status', 'completed')
+        .gte('scheduled_at', eightWeeksAgoStart)
+    ),
+    safeRows<{ appointment_id: string | null }>(() =>
+      sb.from('service_logs').select('appointment_id').eq('issue_flagged', true)
     ),
     // All invoices: paid ones are the source of truth for revenue. Legacy
     // charges (pre-payments-table) exist ONLY as paid invoices, so computing
@@ -193,7 +203,7 @@ export async function getReportsData(): Promise<ReportsData> {
     !paymentsAllRes.ok &&
     !invoicesUnpaidRes.ok &&
     !leadsRes.ok &&
-    !serviceLogsRes.ok &&
+    !completedVisitsRes.ok &&
     !invoicesAllRes.ok;
 
   // ---- Headline metrics ----
@@ -216,7 +226,7 @@ export async function getReportsData(): Promise<ReportsData> {
   const revenueDate = (inv: (typeof paidInvoices)[number]): string =>
     paidAtByInvoice.get(inv.id) ?? inv.period_start ?? inv.created_at ?? '';
 
-  const monthStartThis = monthStartISO(0, now).iso;
+  const monthStartThis = monthStartISO(0, today).iso;
   const collectedThisMonth = paidInvoices
     .filter((i) => revenueDate(i) >= monthStartThis)
     .reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
@@ -227,7 +237,7 @@ export async function getReportsData(): Promise<ReportsData> {
   );
 
   // ---- Monthly revenue (last 6 calendar months of paid invoices) ----
-  const months = Array.from({ length: 6 }, (_, i) => monthStartISO(5 - i, now));
+  const months = Array.from({ length: 6 }, (_, i) => monthStartISO(5 - i, today));
   const monthTotals = new Map<string, number>(months.map((m) => [m.iso, 0]));
   for (const inv of paidInvoices) {
     const date = revenueDate(inv);
@@ -273,22 +283,14 @@ export async function getReportsData(): Promise<ReportsData> {
   const totalLeads = leadsRes.rows.length;
   const conversionRate = totalLeads > 0 ? round2((counts.converted / totalLeads) * 100) : 0;
 
-  // ---- Weekly visits (completed service_logs, last 8 weeks) ----
+  // ---- Weekly visits (completed visits by service day, last 8 weeks) ----
   const weekStarts = Array.from({ length: 8 }, (_, i) =>
-    addDaysISO(mondayOfWeek(now), -7 * (7 - i))
+    addDaysISO(mondayOfWeek(today), -7 * (7 - i))
   );
-  const weekBuckets = new Map<string, { count: number; issues: number }>(
-    weekStarts.map((w) => [w, { count: 0, issues: 0 }])
+  const weekBuckets = countVisitsByWeek(
+    completedVisitsRes.rows,
+    new Set(flaggedLogsRes.rows.flatMap((l) => (l.appointment_id ? [l.appointment_id] : [])))
   );
-  for (const log of serviceLogsRes.rows) {
-    if (!log.completed_at) continue;
-    const wk = mondayOfWeek(new Date(log.completed_at));
-    const bucket = weekBuckets.get(wk);
-    if (bucket) {
-      bucket.count += 1;
-      if (log.issue_flagged) bucket.issues += 1;
-    }
-  }
   const weeklyVisits: WeeklyVisitPoint[] = weekStarts.map((w) => ({
     weekStart: w,
     count: weekBuckets.get(w)?.count ?? 0,

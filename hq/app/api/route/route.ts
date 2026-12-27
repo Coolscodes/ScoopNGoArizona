@@ -22,7 +22,7 @@
 
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase';
-import { autoChargeOnCompletion, currentWeek, type AutoChargeOutcome } from '@/lib/charge-core';
+import { autoChargeOnCompletion, weekOfDate, type AutoChargeOutcome } from '@/lib/charge-core';
 import { todayISO } from '@/lib/format';
 import type { Appointment, ApptStatus, Customer } from '@/lib/types';
 
@@ -208,7 +208,7 @@ export async function PATCH(request: Request) {
           if (!existing || existing.length === 0) {
             const { data: appt } = await sb
               .from('appointments')
-              .select('customer_id')
+              .select('customer_id, scheduled_at')
               .eq('id', id)
               .single();
             if (appt) {
@@ -226,7 +226,7 @@ export async function PATCH(request: Request) {
             // unless the operator chose "Done, no charge". Never blocks the
             // completion itself.
             if (appt && !noCharge) {
-              chargeOutcome = await autoChargeOnCompletion(appt.customer_id);
+              chargeOutcome = await autoChargeOnCompletion(appt.customer_id, appt.scheduled_at);
             }
           }
         } else {
@@ -245,18 +245,18 @@ export async function PATCH(request: Request) {
         // Log sync is best-effort; the status change itself already succeeded.
       }
 
-      // Undoing a completion cannot un-charge a card. If this client's current
-      // week is already paid, tell the UI so it can warn the operator.
+      // Undoing a completion cannot un-charge a card. If the week of this visit
+      // is already paid, tell the UI so it can warn the operator.
       let paidThisWeek = false;
       if (status !== 'completed') {
         try {
           const { data: appt } = await sb
             .from('appointments')
-            .select('customer_id')
+            .select('customer_id, scheduled_at')
             .eq('id', id)
             .single();
           if (appt) {
-            const week = currentWeek();
+            const week = weekOfDate(appt.scheduled_at);
             const { data: paid } = await sb
               .from('invoices')
               .select('id')

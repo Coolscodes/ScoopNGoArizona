@@ -6,6 +6,7 @@
 
 import { redirect } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase';
+import { lastVisitFor } from '@/lib/visits';
 import { customerForToken } from '@/components/portal/data';
 import type { PortalData } from '@/components/portal/data';
 import type { Appointment, ServiceLog, Invoice } from '@/lib/types';
@@ -24,7 +25,7 @@ async function loadPortalData(token: string): Promise<PortalData | null> {
   const sb = supabaseServer();
   const nowISO = new Date().toISOString();
 
-  const [{ data: upcoming }, { data: lastLog }, { data: unpaid }] = await Promise.all([
+  const [{ data: upcoming }, lastVisit, { data: unpaid }] = await Promise.all([
     sb
       .from('appointments')
       .select('scheduled_at, service_type, status')
@@ -33,12 +34,7 @@ async function loadPortalData(token: string): Promise<PortalData | null> {
       .gte('scheduled_at', nowISO)
       .order('scheduled_at', { ascending: true })
       .limit(1),
-    sb
-      .from('service_logs')
-      .select('completed_at, gate_photo_url')
-      .eq('customer_id', customer.id)
-      .order('completed_at', { ascending: false })
-      .limit(1),
+    lastVisitFor(sb, customer.id),
     sb
       .from('invoices')
       .select('id, amount, status, due_date, period_start, period_end')
@@ -48,7 +44,6 @@ async function loadPortalData(token: string): Promise<PortalData | null> {
   ]);
 
   const nextRow = (upcoming ?? [])[0] as Pick<Appointment, 'scheduled_at' | 'service_type'> | undefined;
-  const lastRow = (lastLog ?? [])[0] as Pick<ServiceLog, 'completed_at' | 'gate_photo_url'> | undefined;
   const invoiceRows = (unpaid ?? []) as Invoice[];
   const balance = invoiceRows.reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0);
 
@@ -73,9 +68,7 @@ async function loadPortalData(token: string): Promise<PortalData | null> {
     nextVisit: nextRow
       ? { scheduled_at: nextRow.scheduled_at, service_type: nextRow.service_type }
       : null,
-    lastVisit: lastRow
-      ? { completed_at: lastRow.completed_at, gate_photo_url: lastRow.gate_photo_url }
-      : null,
+    lastVisit,
     balance,
     invoices: invoiceRows.map((inv) => ({
       id: inv.id,

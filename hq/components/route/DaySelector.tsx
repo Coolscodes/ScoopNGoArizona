@@ -3,13 +3,14 @@
 import { useRouter } from 'next/navigation';
 import { cn } from '@/components/ui';
 
-// Build the next `count` days as YYYY-MM-DD starting from a base date (UTC-safe).
+// Build `count` days as YYYY-MM-DD, starting the day before the base date so
+// yesterday's stops are one tap away (UTC-safe).
 function buildDays(baseISO: string, count: number): string[] {
   const out: string[] = [];
   const base = new Date(`${baseISO}T00:00:00Z`);
   for (let i = 0; i < count; i++) {
     const d = new Date(base);
-    d.setUTCDate(base.getUTCDate() + i);
+    d.setUTCDate(base.getUTCDate() + i - 1);
     out.push(d.toISOString().slice(0, 10));
   }
   return out;
@@ -27,7 +28,7 @@ function shortLabel(iso: string, today: string): { weekday: string; day: string;
 export function DaySelector({
   today,
   selected,
-  days = 7,
+  days = 8,
 }: {
   today: string;
   selected: string;
@@ -42,7 +43,7 @@ export function DaySelector({
 
   return (
     <div className="flex items-center gap-2 flex-wrap">
-      <div className="flex gap-1.5 flex-wrap">
+      <div className="flex gap-1.5 overflow-x-auto max-w-full pb-1">
         {options.map((iso) => {
           const { weekday, day, isToday } = shortLabel(iso, today);
           const active = iso === selected;
@@ -52,7 +53,7 @@ export function DaySelector({
               type="button"
               onClick={() => go(iso)}
               className={cn(
-                'flex flex-col items-center rounded-card border px-3 py-1.5 min-w-[3.6rem] transition-colors',
+                'flex flex-col items-center rounded-card border px-3 py-1.5 min-w-[3.9rem] shrink-0 transition-colors',
                 active
                   ? 'bg-brand text-white border-brand'
                   : 'bg-white text-muted border-line hover:border-brand'

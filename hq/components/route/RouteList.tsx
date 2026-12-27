@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   DragDropContext,
@@ -8,10 +8,13 @@ import {
   Draggable,
   type DropResult,
 } from '@hello-pangea/dnd';
-import { Button, EmptyState, StatusPill, Avatar, Select, useToast, cn } from '@/components/ui';
+import { Button, EmptyState, Modal, StatusPill, Avatar, Select, useToast, cn } from '@/components/ui';
 import { fullName, initials, phone, money } from '@/lib/format';
+import { allDoneText, daySummary, payState, textUrl, type StopMoney } from '@/lib/route-day';
+import { NextStop } from './NextStop';
+import { shrinkPhoto } from './shrinkPhoto';
 
-export interface RouteStop {
+export interface RouteStop extends StopMoney {
   id: string;
   customer_id: string;
   scheduled_at: string;
@@ -28,6 +31,8 @@ export interface RouteStop {
     zip?: string;
     phone?: string;
     gate_code?: string;
+    yard_notes?: string;
+    email?: string;
   } | null;
   dog_count: number;
   flags: string[];
@@ -82,10 +87,12 @@ function flagClass(flag: string): string {
 
 export function RouteList({
   date,
+  week,
   initialStops,
   activeCustomers,
 }: {
   date: string;
+  week: { start: string; label: string };
   initialStops: RouteStop[];
   activeCustomers: { id: string; name: string }[];
 }) {
@@ -97,10 +104,18 @@ export function RouteList({
   const [adding, setAdding] = useState(false);
   const [pickId, setPickId] = useState('');
   const [addBusy, setAddBusy] = useState(false);
+  const [justDoneId, setJustDoneId] = useState<string | null>(null);
+  const [charging, setCharging] = useState<RouteStop | null>(null);
+  const [chargeBusy, setChargeBusy] = useState(false);
+  // Stops finished as "no charge" here, so we never turn around and offer to charge them.
+  const [paidElsewhere, setPaidElsewhere] = useState<string[]>([]);
 
   // Keep local state in sync when the server re-renders (e.g. after add-stop).
+  // Not mid-save: an auto refresh would briefly put a finished stop back up.
+  const savingRef = useRef(false);
+  savingRef.current = savingId !== null;
   useEffect(() => {
-    setStops(initialStops);
+    if (!savingRef.current) setStops(initialStops);
   }, [initialStops]);
 
   async function persistOrder(ordered: RouteStop[]) {
@@ -131,31 +146,94 @@ export function RouteList({
     void persistOrder(renumbered);
   }
 
-  async function setStatus(stop: RouteStop, next: RouteStop['status'], noCharge = false) {
+  async function setStatus(
+    stop: RouteStop,
+    next: RouteStop['status'],
+    noCharge = false,
+    photo: File | null = null
+  ) {
     const prevStatus = stop.status;
     setSavingId(stop.id);
-    setStops((prev) => prev.map((s) => (s.id === stop.id ? { ...s, status: next } : s)));
+    // With a photo, wait for the upload before moving on: the card holds the
+    // only copy, so a failed send must leave it there to try again.
+    if (!photo) setStops((prev) => prev.map((s) => (s.id === stop.id ? { ...s, status: next } : s)));
     try {
-      const res = await fetch('/api/route', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'status', id: stop.id, status: next, no_charge: noCharge }),
-      });
-      if (!res.ok) throw new Error('status failed');
+      const res = photo
+        ? await fetch('/api/visits', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              appointmentId: stop.id,
+              customer_id: stop.customer_id,
+              no_charge: noCharge,
+              photo: await shrinkPhoto(photo),
+            }),
+          })
+        : await fetch('/api/route', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'status', id: stop.id, status: next, no_charge: noCharge }),
+          });
+      // A lapsed login redirects to the login page, which answers 200.
+      if (!res.ok || res.redirected) throw new Error('status failed');
+      setStops((prev) => prev.map((s) => (s.id === stop.id ? { ...s, status: next } : s)));
+      setJustDoneId(next === 'completed' ? stop.id : null);
+      setPaidElsewhere((prev) => [
+        ...prev.filter((id) => id !== stop.id),
+        ...(next === 'completed' && noCharge ? [stop.id] : []),
+      ]);
       const data = (await res.json().catch(() => ({}))) as {
         charge?: ChargeOutcome | null;
         paidThisWeek?: boolean;
       };
       toast(doneMessage(next, noCharge, data.charge ?? null), chargeFailed(data.charge ?? null) ? 'error' : undefined);
+      if (data.charge?.attempted) router.refresh();
       // Undo cannot un-charge: if their week is already paid, say so.
       if (next !== 'completed' && data.paidThisWeek) {
         toast('Heads up: this week was already charged. Undo does not refund, handle any refund in Stripe.', 'info');
       }
     } catch {
       setStops((prev) => prev.map((s) => (s.id === stop.id ? { ...s, status: prevStatus } : s)));
-      toast('Could not update the stop', 'error');
+      toast(photo ? 'Could not save the photo. Try again, or remove it and tap Done.' : 'Could not update the stop', 'error');
     } finally {
       setSavingId(null);
+    }
+  }
+
+  async function chargeStop(stop: RouteStop, amount: number) {
+    setChargeBusy(true);
+    try {
+      const res = await fetch('/api/charge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer_ids: [stop.customer_id],
+          amounts: { [stop.customer_id]: amount },
+          weeks: { [stop.customer_id]: week.start },
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        results?: { status: string; amount?: number; reason?: string }[];
+        error?: string;
+      } | null;
+      const r = data?.results?.[0];
+      if (!res.ok || !r) throw new Error(data?.error);
+      if (r.status === 'charged') {
+        const paid = { status: 'paid', amount: r.amount ?? amount };
+        setStops((prev) => prev.map((s) => (s.customer_id === stop.customer_id ? { ...s, invoice: paid } : s)));
+        toast(`Charged ${money(paid.amount)}`);
+      } else {
+        toast(`Not charged. ${r.reason ?? ''}`.trim(), 'error');
+      }
+      setCharging(null);
+    } catch (err) {
+      // The charge may have gone through before the signal dropped, so check
+      // rather than invite a second try. The server also refuses a paid week.
+      toast((err instanceof Error && err.message) || 'Lost connection. Check if it shows Paid before trying again.', 'error');
+      setCharging(null);
+    } finally {
+      setChargeBusy(false);
+      router.refresh();
     }
   }
 
@@ -186,13 +264,105 @@ export function RouteList({
 
   const onRoute = new Set(stops.map((s) => s.customer_id));
   const addable = activeCustomers.filter((c) => !onRoute.has(c.id));
-  const doneCount = stops.filter((s) => s.status === 'completed').length;
+  const day = daySummary(stops);
+  const nextIndex = stops.findIndex((s) => s.status === 'scheduled');
+  const next = nextIndex >= 0 ? stops[nextIndex] : null;
+  const justDone = stops.find((s) => s.id === justDoneId && s.status === 'completed') ?? null;
+  const doneTextUrl = textUrl(justDone?.customer?.phone, allDoneText(justDone?.customer?.first_name));
+  const chargingPay = charging && payState(charging);
+
+  function chargeButton(stop: RouteStop) {
+    const pay = payState(stop);
+    if (stop.status !== 'completed') return null;
+    if (pay.kind === 'paid') return <span className="text-sm text-brand font-heading font-bold px-1">Paid</span>;
+    if (pay.kind !== 'chargeable' || paidElsewhere.includes(stop.id)) return null;
+    return (
+      <Button variant="primary" size="sm" disabled={chargeBusy} onClick={() => setCharging(stop)}>
+        Charge {money(pay.amount)}
+      </Button>
+    );
+  }
 
   return (
     <div>
+      {stops.length > 0 && (
+        <dl className="grid grid-cols-3 gap-2 mb-4 text-center">
+          {[
+            ['Stops left', `${day.left} of ${day.total}`],
+            ['Earned', `${money(day.earned)}`],
+            ['Collected', `${money(day.collected)}`],
+          ].map(([label, value]) => (
+            <div key={label} className="bg-white border border-line rounded-card py-2.5 px-1">
+              <dt className="text-xs text-muted">{label}</dt>
+              <dd className="font-heading font-black text-ink text-lg">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {justDone && (
+        <div className="bg-brand-light rounded-card p-3 mb-3 flex items-center gap-2 flex-wrap" role="status">
+          <span className="font-heading font-bold text-ink flex-1 basis-[9rem]">
+            {justDone.customer ? fullName(justDone.customer) : 'Stop'} is done
+          </span>
+          {doneTextUrl && (
+            <a
+              href={doneTextUrl}
+              className="inline-flex items-center min-h-[40px] px-3 rounded-[7px] border-2 border-brand text-brand font-heading font-bold text-[0.82rem]"
+            >
+              Text all done
+            </a>
+          )}
+          {chargeButton(justDone)}
+        </div>
+      )}
+
+      {next ? (
+        <NextStop
+          key={next.id}
+          stop={next}
+          number={nextIndex + 1}
+          busy={savingId === next.id}
+          onDone={({ photo, noCharge }) => setStatus(next, 'completed', noCharge, photo)}
+          onSkip={() => setStatus(next, 'skipped')}
+        />
+      ) : day.total > 0 && (
+        <div className="bg-brand-dark text-white rounded-card p-5 mb-4">
+          <h2 className="font-heading font-black text-xl">That&apos;s every stop</h2>
+          <p className="text-white/80 mt-1">
+            {day.done} done, {money(day.earned)} earned.
+            {day.toCollect > 0 ? ` ${money(day.toCollect)} still to collect.` : ' Nothing left to collect.'}
+          </p>
+        </div>
+      )}
+
+      <Modal
+        open={Boolean(charging)}
+        onClose={() => !chargeBusy && setCharging(null)}
+        title={charging?.customer ? `Charge ${fullName(charging.customer)}?` : 'Charge?'}
+      >
+        {charging && chargingPay?.kind === 'chargeable' && (
+          <>
+            <p className="font-heading font-black text-3xl">{money(chargingPay.amount)}</p>
+            <p className="text-sm text-muted mt-1">Card on file, week of {week.label}.</p>
+            <p className="text-sm text-muted mt-1">
+              {charging.customer?.email
+                ? `The receipt goes to ${charging.customer.email}.`
+                : 'No email saved, so the receipt comes to you.'}
+            </p>
+            <div className="flex gap-2 mt-5">
+              <Button variant="primary" disabled={chargeBusy} onClick={() => chargeStop(charging, chargingPay.amount)}>
+                {chargeBusy ? 'Charging…' : `Charge ${money(chargingPay.amount)}`}
+              </Button>
+              <Button disabled={chargeBusy} onClick={() => setCharging(null)}>Cancel</Button>
+            </div>
+          </>
+        )}
+      </Modal>
+
       <div className="flex items-center justify-between mb-3 gap-3 flex-wrap">
         <span className="text-sm text-muted">
-          {stops.length} stop{stops.length === 1 ? '' : 's'} · {doneCount} done
+          All stops
           {reordering && ' · saving order…'}
         </span>
         {adding ? (
@@ -297,9 +467,12 @@ export function RouteList({
                                 </Button>
                               </>
                             ) : (
-                              <Button variant="ghost" size="sm" disabled={savingId === stop.id} onClick={() => setStatus(stop, 'scheduled')}>
-                                Undo
-                              </Button>
+                              <>
+                                {chargeButton(stop)}
+                                <Button variant="ghost" size="sm" disabled={savingId === stop.id} onClick={() => setStatus(stop, 'scheduled')}>
+                                  Undo
+                                </Button>
+                              </>
                             )}
                           </div>
                         </li>

@@ -49,7 +49,8 @@ export async function POST() {
       snapshot,
       paymentsThisWeekRes,
       paymentsPrevWeekRes,
-      logsThisWeekRes,
+      visitsThisWeekRes,
+      flaggedLogsRes,
       newCustomersRes,
       inactiveCustomersRes,
       leadsRes,
@@ -66,10 +67,15 @@ export async function POST() {
         .gte('paid_at', `${prevWeek.start}T00:00:00`)
         .lte('paid_at', `${prevWeek.end}T23:59:59`),
       db
+        .from('appointments')
+        .select('id')
+        .eq('status', 'completed')
+        .gte('scheduled_at', thisWeek.start)
+        .lte('scheduled_at', thisWeek.end),
+      db
         .from('service_logs')
-        .select('customer_id, completed_at, issue_flagged, issue_details')
-        .gte('completed_at', `${thisWeek.start}T00:00:00`)
-        .lte('completed_at', `${thisWeek.end}T23:59:59`),
+        .select('appointment_id, issue_details')
+        .eq('issue_flagged', true),
       db
         .from('customers')
         .select('id, created_at')
@@ -81,12 +87,12 @@ export async function POST() {
     const paymentsThisWeek = sumAmount(paymentsThisWeekRes.data);
     const paymentsPrevWeek = sumAmount(paymentsPrevWeekRes.data);
 
-    const logsThisWeek = logsThisWeekRes.data ?? [];
-    const visitsCompleted = logsThisWeek.length;
-    const issuesFlagged = logsThisWeek.filter((l) => l.issue_flagged).length;
-    const issueDetails = logsThisWeek
-      .filter((l) => l.issue_flagged && l.issue_details)
-      .map((l) => l.issue_details);
+    // By service day, not when Done was pressed. See lib/visits.ts.
+    const visitIds = new Set((visitsThisWeekRes.data ?? []).map((v) => v.id));
+    const visitsCompleted = visitIds.size;
+    const flagged = (flaggedLogsRes.data ?? []).filter((l) => visitIds.has(l.appointment_id));
+    const issuesFlagged = flagged.length;
+    const issueDetails = flagged.filter((l) => l.issue_details).map((l) => l.issue_details);
 
     const newCustomersThisMonth = (newCustomersRes.data ?? []).length;
     const inactiveCustomers = (inactiveCustomersRes.data ?? []).length;

@@ -19,6 +19,7 @@
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { supabaseServer } from '@/lib/supabase';
+import { lastVisitFor } from '@/lib/visits';
 import type { Customer, Appointment, ServiceLog, Invoice } from '@/lib/types';
 import { customerForToken, toPortalCustomer, type PortalData } from '@/components/portal/data';
 
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
 
     // Every query below is scoped by `customer_id = customer.id`, the only
     // customer the token unlocked. No cross-customer reads are possible.
-    const [{ data: upcoming }, { data: lastLog }, { data: unpaid }] = await Promise.all([
+    const [{ data: upcoming }, lastVisit, { data: unpaid }] = await Promise.all([
       // Next scheduled visit: earliest still-scheduled appointment from now on.
       sb
         .from('appointments')
@@ -57,12 +58,7 @@ export async function GET(request: Request) {
         .order('scheduled_at', { ascending: true })
         .limit(1),
       // Last completed visit (with photo) from service_logs.
-      sb
-        .from('service_logs')
-        .select('completed_at, gate_photo_url')
-        .eq('customer_id', customer.id)
-        .order('completed_at', { ascending: false })
-        .limit(1),
+      lastVisitFor(sb, customer.id),
       // Outstanding invoices (sent / overdue) → balance.
       sb
         .from('invoices')
@@ -73,7 +69,6 @@ export async function GET(request: Request) {
     ]);
 
     const nextRow = (upcoming ?? [])[0] as Pick<Appointment, 'scheduled_at' | 'service_type'> | undefined;
-    const lastRow = (lastLog ?? [])[0] as Pick<ServiceLog, 'completed_at' | 'gate_photo_url'> | undefined;
     const invoiceRows = (unpaid ?? []) as Invoice[];
 
     const balance = invoiceRows.reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0);
@@ -81,9 +76,7 @@ export async function GET(request: Request) {
     const payload: PortalData = {
       customer: toPortalCustomer(customer),
       nextVisit: nextRow ? { scheduled_at: nextRow.scheduled_at, service_type: nextRow.service_type } : null,
-      lastVisit: lastRow
-        ? { completed_at: lastRow.completed_at, gate_photo_url: lastRow.gate_photo_url }
-        : null,
+      lastVisit,
       balance,
       invoices: invoiceRows.map((inv) => ({
         id: inv.id,
