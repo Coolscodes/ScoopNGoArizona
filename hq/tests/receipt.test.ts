@@ -68,3 +68,14 @@ test('a receipt problem never turns a good charge into a failure', async () => {
   }
   assert.match(sent[0].subject, /Week of Dec 21 to Dec 27, 2026$/);
 });
+
+test('a test receipt says so, a real one does not', async () => {
+  assert.equal(await sendReceiptEmail(client('pat@example.com'), { ...receipt, test: true }), true);
+  assert.equal(await sendReceiptEmail(client('pat@example.com'), receipt), true);
+  assert.match(sent[0].subject, /^TEST Receipt: /);
+  assert.match(sent[0].html, /No card was charged/);
+  assert.match(sent[1].subject, /^Receipt: /);
+  assert.doesNotMatch(sent[1].html, /No card was charged/);
+  mode = 'refused';
+  assert.equal(await sendReceiptEmail(client('pat@example.com'), receipt), false);
+});

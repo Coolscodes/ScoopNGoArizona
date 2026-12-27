@@ -156,13 +156,15 @@ export interface ReceiptDetails {
   amount: number;
   period: string; // what was paid for, "Week of Jun 29 to Jul 5, 2026" or "January 2027"
   visits?: string; // visit dates covered, when one charge pays for several
+  test?: boolean; // sample send with no charge behind it, labeled as such
 }
 
 // Email the client a receipt. Every path that charges a card calls this after
 // the payment succeeds. Never throws: the money is already taken by then.
-export async function sendReceiptEmail(c: Customer, receipt: ReceiptDetails): Promise<void> {
+// Returns whether Resend accepted the email.
+export async function sendReceiptEmail(c: Customer, receipt: ReceiptDetails): Promise<boolean> {
   const resendKey = process.env.RESEND_API_KEY;
-  if (!resendKey) return;
+  if (!resendKey) return false;
   const clientEmail = c.email?.trim();
   const row = (label: string, value: string, style = '') =>
     `<tr><td style="padding:8px 0;color:#555;">${label}</td><td style="padding:8px 0;${style}">${value}</td></tr>`;
@@ -171,6 +173,9 @@ export async function sendReceiptEmail(c: Customer, receipt: ReceiptDetails): Pr
   const ownerNote = clientEmail
     ? ''
     : `<p style="background:#fff3cd;padding:12px;border-radius:8px;"><strong>${fullName(c)} did not get this receipt.</strong> There is no email saved for them. Add one on their client page in HQ and future receipts will go straight to them.</p>`;
+  const testNote = receipt.test
+    ? `<p style="background:#fff3cd;padding:12px;border-radius:8px;"><strong>This is a test.</strong> No card was charged and nothing is owed.</p>`
+    : '';
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -183,11 +188,11 @@ export async function sendReceiptEmail(c: Customer, receipt: ReceiptDetails): Pr
         to: clientEmail || OWNER_EMAIL,
         reply_to: OWNER_EMAIL,
         subject: clientEmail
-          ? `Receipt: Scoop N Go Arizona: ${receipt.period}`
+          ? `${receipt.test ? 'TEST ' : ''}Receipt: Scoop N Go Arizona: ${receipt.period}`
           : `No email on file for ${fullName(c)}, receipt not sent: ${receipt.period}`,
         html: `
           <div style="font-family:Arial,sans-serif;max-width:500px;margin:0 auto;padding:20px;">
-            ${ownerNote}
+            ${testNote}${ownerNote}
             <h2 style="color:#1b5e20;">Payment Receipt</h2>
             <p>Hi ${c.first_name},</p>
             <p>Your card on file was charged for your yard cleaning service. Here's your receipt:</p>
@@ -208,8 +213,10 @@ export async function sendReceiptEmail(c: Customer, receipt: ReceiptDetails): Pr
     if (!res.ok) {
       console.error(`receipt: Resend refused it for client ${c.id}:`, res.status, await res.text());
     }
+    return res.ok;
   } catch (err) {
     console.error(`receipt: send failed for client ${c.id}`, err);
+    return false;
   }
 }
 
