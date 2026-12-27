@@ -55,6 +55,13 @@ export const SERVICE_ZIPS: ReadonlySet<string> = new Set([
   //                  lead: Veronice Santos 85143)
   '85140',
   '85143',
+  '85144',
+  // Tempe  (existing clients)
+  '85284',
+  // Apache Junction  (existing client)
+  '85119',
+  // Florence area
+  '85132',
 ]);
 
 // Meta hands the zip answer back as free text, so it arrives as "85143", as

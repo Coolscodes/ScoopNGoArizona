@@ -43,6 +43,7 @@ export function parseDelimited(text: string): string[][] {
 // Meta bookkeeping, not answers from the form.
 const IGNORED = new Set([
   'ad_id', 'adset_id', 'campaign_id', 'form_id', 'is_organic', 'lead_status',
+  'inbox_url', 'platform', 'adset_name',
 ]);
 
 const EXACT: Record<string, string> = {
@@ -52,11 +53,9 @@ const EXACT: Record<string, string> = {
   created_time: 'created_time',
   campaign_name: 'campaign_name',
   ad_name: 'ad_name',
-  adset_name: 'adset_name',
   form_name: 'form_name',
   full_name: 'full_name',
   name: 'full_name',
-  platform: 'platform',
 };
 
 // Question columns are named after the question text, which changes with every

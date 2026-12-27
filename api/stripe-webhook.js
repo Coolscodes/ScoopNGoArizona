@@ -234,27 +234,49 @@ export default async function handler(req, res) {
         }
       }
 
-      // Create customer record
-      const custRes = await supabase('customers', 'POST', {
-        first_name: firstName || 'Online',
-        last_name: lastName || 'Subscriber',
-        email,
-        phone,
-        address: street,
-        city: addr.city || '',
-        zip: addr.postal_code || '',
-        service_type: planLabel,
-        status: 'active',
-        stripe_customer_id: stripeCustomerId || '',
-        ...(savedPmId ? { stripe_payment_method_id: savedPmId } : {}),
-        notes: `${introLine} ${dogCount} dog${dogCount > 1 ? 's' : ''}${hasDeod ? ' + deodorizer' : ''}.${firstCleanLabel ? ` First cleanup: ${firstCleanLabel}.` : ''}`,
-      });
-
-      const custData = await custRes.json();
-      const customerId = Array.isArray(custData) ? custData[0]?.id : null;
+      // Create customer record. Every key here must be a real column on customers:
+      // one unknown key makes Supabase reject the whole row, which is how a paid
+      // signup went missing from HQ in Dec 2026. Stripe can deliver the same event
+      // twice, so a customer already saved for this checkout is left alone.
+      let customerId = null;
+      let alreadySaved = false;
+      let saveError = '';
+      try {
+        if (stripeCustomerId) {
+          const found = await supabase(`customers?stripe_customer_id=eq.${stripeCustomerId}&select=id`, 'GET');
+          const rows = found.ok ? await found.json() : [];
+          if (rows[0]) { customerId = rows[0].id; alreadySaved = true; }
+        }
+        if (!alreadySaved) {
+          const custRes = await supabase('customers', 'POST', {
+            first_name: firstName || 'Online',
+            last_name: lastName || 'Subscriber',
+            email,
+            phone,
+            address: street,
+            city: addr.city || '',
+            zip: addr.postal_code || '',
+            service_type: planLabel,
+            active: true,
+            ...(isOneTime ? {} : {
+              frequency_weeks: { weekly: 1, biweekly: 2, monthly: 4 }[plan] || 1,
+              ...(per_visit_cents ? { price_per_visit: parseInt(per_visit_cents) / 100 } : {}),
+            }),
+            ...(stripeCustomerId ? { stripe_customer_id: stripeCustomerId } : {}),
+            ...(savedPmId ? { stripe_payment_method_id: savedPmId } : {}),
+            yard_notes: `${introLine} ${dogCount} dog${dogCount > 1 ? 's' : ''}${hasDeod ? ' + deodorizer' : ''}.${firstCleanLabel ? ` First cleanup: ${firstCleanLabel}.` : ''} Address is the card billing address, confirm where the yard is.`,
+          });
+          const custData = await custRes.json().catch(() => null);
+          customerId = Array.isArray(custData) ? custData[0]?.id || null : null;
+          if (!customerId) saveError = custData?.message || `HTTP ${custRes.status}`;
+        }
+      } catch (err) {
+        saveError = err.message || 'unknown error';
+      }
+      if (saveError) console.error('stripe-webhook: paid signup NOT saved to customers:', saveError);
 
       // Create dog record(s)
-      if (customerId) {
+      if (customerId && !alreadySaved) {
         for (let i = 0; i < dogCount; i++) {
           await supabase('dogs', 'POST', {
             customer_id: customerId,
@@ -276,9 +298,9 @@ export default async function handler(req, res) {
           from: 'Scoop N Go Arizona <onboarding@resend.dev>',
           to: 'scoopngoarizona@gmail.com',
           reply_to: email || 'noreply@stripe.com',
-          subject: isOneTime
+          subject: (saveError ? '⚠️ ADD TO HQ BY HAND: ' : '') + (isOneTime
             ? `💰 One-Time Cleanup Booked & Paid: ${name || 'New Client'}`
-            : `💳 Intro Paid, Set Up Billing: ${name || 'New Client'} (${planLabel})`,
+            : `💳 Intro Paid, Set Up Billing: ${name || 'New Client'} (${planLabel})`),
           text: `
 ${isOneTime ? 'One-time cleanup booked and PAID online!' : `${planLabel} intro block PAID online. Recurring billing still needs to be set up.`}
 
@@ -297,8 +319,10 @@ NEXT STEPS
 2. Their intro covers ${introVisits} visit${introVisits > 1 ? 's' : ''}. When those run out, bill them at ${perVisit || 'their per-visit rate'}/visit ${cadence || planLabel.toLowerCase()}, either from HQ auto-charge or a Stripe subscription.
 3. Card on file: ${savedPmId ? 'saved and set as their default, so HQ can auto-charge it.' : 'NOT saved automatically, ask for it before the intro runs out.'}
 `}
-They are already in your Customers tab in the admin dashboard.
-Log in at https://scoopngoarizona.com/admin to schedule their ${isOneTime ? 'cleanup' : 'first service'}.
+${saveError
+  ? `WARNING: they PAID but could NOT be saved to HQ (${saveError}). Add them by hand.`
+  : 'They are already in your Clients list in HQ. The address above is their card billing address, so confirm where the yard is.'}
+Log in at https://hq.scoopngoarizona.com to schedule their ${isOneTime ? 'cleanup' : 'first service'}.
 
 Stripe Customer ID: ${stripeCustomerId || 'N/A'}
           `.trim(),

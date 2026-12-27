@@ -56,7 +56,7 @@ const valid = {
   phone: '+14805550123',
   email: 'dana@example.com',
   zip: '85295',
-  city: 'Gilbert',
+  city: 'san_tan_valley',
   address: '1 Test St',
   dog_count: '2',
   frequency: 'every_other_week',
@@ -96,7 +96,7 @@ test('valid payload creates a new lead with Meta attribution and one alert', asy
   assert.match(lead.notes, /^Lead source: Meta Lead Ads \/ Spring \/ Relax \|/);
   assert.match(lead.notes, /Service address: 1 Test St, 85295/);
   assert.match(lead.notes, /gate code needed: yes/);
-  assert.match(lead.notes, /City answer: Gilbert \|/);
+  assert.match(lead.notes, /City answer: San Tan Valley \|/);
   assert.equal(emails.length, 1);
   for (const part of ['Dana Test Lead', '+14805550123', '85295', 'Spring', 'https://hq.test/leads#lead-hq-1']) {
     assert.ok(emails[0].text.includes(part), part);

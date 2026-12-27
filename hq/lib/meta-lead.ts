@@ -60,6 +60,12 @@ function humanize(s: string): string {
   return s.replace(/_/g, ' ').trim();
 }
 
+// "san_tan_valley" and "gilbert" both end up in texts to the customer.
+function placeName(s: string): string {
+  const name = humanize(s);
+  return name === name.toLowerCase() ? name.replace(/\b[a-z]/g, (c) => c.toUpperCase()) : name;
+}
+
 function parseTime(raw: string): string | null {
   const t = /^\d{10}$/.test(raw) ? Number(raw) * 1000 : new Date(raw).getTime();
   if (!Number.isFinite(t) || t > Date.now() + 5 * 60_000) return null;
@@ -119,6 +125,7 @@ export function parseMetaLead(body: unknown): ParseResult {
     ? `${f.dog_count} ${f.dog_count === '1' ? 'dog' : 'dogs'}`
     : humanize(f.dog_count);
   const frequency = humanize(f.frequency);
+  const city = placeName(f.city);
   const createdAt = f.created_time ? parseTime(f.created_time) : null;
   const suspectPhone = Boolean(phone) && phoneLooksFake(phone);
 
@@ -134,7 +141,7 @@ export function parseMetaLead(body: unknown): ParseResult {
     `Lead source: ${['Meta Lead Ads', f.campaign_name, f.ad_name].filter(Boolean).join(' / ')}`,
     f.form_name && `Form: ${f.form_name}`,
     f.address && `Service address: ${[f.address, zip].filter(Boolean).join(', ')}`,
-    f.city && `City answer: ${f.city}`,
+    city && `City answer: ${city}`,
     isOutOfArea(zip) && `OUT OF SERVICE AREA (${zip})`,
     suspectPhone && `Phone looks invalid (${phone})`,
     f.created_time && !createdAt && `Submitted: ${f.created_time}`,
@@ -155,7 +162,7 @@ export function parseMetaLead(body: unknown): ParseResult {
         email: f.email,
         phone,
         zip,
-        city: f.city,
+        city,
         dogs,
         frequency,
         suspectPhone: suspectPhone || !phone,
