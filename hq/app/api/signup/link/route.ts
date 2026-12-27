@@ -124,6 +124,7 @@ export async function POST(request: Request) {
             product_data: {
               name: 'Scoop N Go Arizona signup',
               description,
+              images: ['https://www.scoopngoarizona.com/scoopngo-logo-shield.png'],
             },
           },
         },
