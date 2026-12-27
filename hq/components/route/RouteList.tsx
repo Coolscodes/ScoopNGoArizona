@@ -12,6 +12,7 @@ import { Button, EmptyState, Modal, StatusPill, Avatar, Select, useToast, cn } f
 import { fullName, initials, phone, money } from '@/lib/format';
 import { allDoneText, daySummary, payState, textUrl, type StopMoney } from '@/lib/route-day';
 import { NextStop } from './NextStop';
+import { OptimizeRoute } from './OptimizeRoute';
 import { shrinkPhoto } from './shrinkPhoto';
 
 export interface RouteStop extends StopMoney {
@@ -109,6 +110,8 @@ export function RouteList({
   const [chargeBusy, setChargeBusy] = useState(false);
   // Stops finished as "no charge" here, so we never turn around and offer to charge them.
   const [paidElsewhere, setPaidElsewhere] = useState<string[]>([]);
+  // The order before Optimize, for its Undo button.
+  const [beforeOptimize, setBeforeOptimize] = useState<string[] | null>(null);
 
   // Keep local state in sync when the server re-renders (e.g. after add-stop).
   // Not mid-save: an auto refresh would briefly put a finished stop back up.
@@ -118,13 +121,66 @@ export function RouteList({
     if (!savingRef.current) setStops(initialStops);
   }, [initialStops]);
 
+  // Dragging normally saves the client's usual order too. Once a day has been
+  // optimized, its order is a one off, so later drags stay on that day.
+  const oneOffKey = `route-optimized-${date}`;
+  function isOneOff(): boolean {
+    try {
+      return localStorage.getItem(oneOffKey) === '1';
+    } catch {
+      return beforeOptimize !== null;
+    }
+  }
+  function setOneOff(on: boolean) {
+    try {
+      if (on) localStorage.setItem(oneOffKey, '1');
+      else localStorage.removeItem(oneOffKey);
+    } catch {
+      // Private browsing. The undo state above still covers this visit.
+    }
+  }
+
+  // Put the unfinished stops in the given order. Finished and skipped stops keep
+  // their places ahead of them. This day only.
+  async function applyOrder(ids: string[], undo: boolean): Promise<boolean> {
+    const byId = new Map(stops.map((s) => [s.id, s]));
+    const listed = new Set(ids);
+    const picked = ids.flatMap((id) => byId.get(id) ?? []);
+    const next = [...stops.filter((s) => !listed.has(s.id)), ...picked].map((s, i) => ({ ...s, route_position: i + 1 }));
+    const before = stops.map((s) => s.id);
+    setReordering(true);
+    try {
+      const res = await fetch('/api/route', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reorder', date, order: next.map((s) => s.id), standing: false }),
+      });
+      if (!res.ok || res.redirected) throw new Error('reorder failed');
+      setStops(next);
+      setBeforeOptimize(undo ? null : before);
+      setOneOff(!undo);
+      toast(undo ? 'Back to your order' : 'Route optimized');
+      return true;
+    } catch {
+      toast('Could not save the new order', 'error');
+      return false;
+    } finally {
+      setReordering(false);
+    }
+  }
+
   async function persistOrder(ordered: RouteStop[]) {
     setReordering(true);
     try {
       const res = await fetch('/api/route', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'reorder', date, order: ordered.map((s) => s.id) }),
+        body: JSON.stringify({
+          action: 'reorder',
+          date,
+          order: ordered.map((s) => s.id),
+          standing: !isOneOff(),
+        }),
       });
       if (!res.ok) throw new Error('reorder failed');
       toast('Route order saved');
@@ -265,6 +321,7 @@ export function RouteList({
   const onRoute = new Set(stops.map((s) => s.customer_id));
   const addable = activeCustomers.filter((c) => !onRoute.has(c.id));
   const day = daySummary(stops);
+  const unfinished = stops.filter((s) => s.status === 'scheduled');
   const nextIndex = stops.findIndex((s) => s.status === 'scheduled');
   const next = nextIndex >= 0 ? stops[nextIndex] : null;
   const justDone = stops.find((s) => s.id === justDoneId && s.status === 'completed') ?? null;
@@ -379,7 +436,21 @@ export function RouteList({
             <Button variant="ghost" size="sm" onClick={() => setAdding(false)}>Cancel</Button>
           </div>
         ) : (
-          <Button variant="outline" size="sm" onClick={() => setAdding(true)}>+ Add stop</Button>
+          <div className="flex items-center gap-2 flex-wrap">
+            {beforeOptimize && (
+              <Button variant="ghost" size="sm" className="min-h-[40px]" disabled={reordering} onClick={() => applyOrder(beforeOptimize, true)}>
+                Undo optimize
+              </Button>
+            )}
+            {unfinished.length > 1 && (
+              <OptimizeRoute
+                date={date}
+                stops={unfinished.map((s) => ({ id: s.id, name: s.customer ? fullName(s.customer) : 'Unknown client' }))}
+                onApply={(ids) => applyOrder(ids, false)}
+              />
+            )}
+            <Button variant="outline" size="sm" className="min-h-[40px]" onClick={() => setAdding(true)}>+ Add stop</Button>
+          </div>
         )}
       </div>
 
@@ -397,7 +468,9 @@ export function RouteList({
                   const dimmed = stop.status === 'completed' || stop.status === 'skipped';
                   const cust = stop.customer;
                   return (
-                    <Draggable key={stop.id} draggableId={stop.id} index={index}>
+                    // The handle is a <button>, which the library refuses to drag
+                    // from unless this is set. Only the handle starts a drag.
+                    <Draggable key={stop.id} draggableId={stop.id} index={index} disableInteractiveElementBlocking>
                       {(dp, snapshot) => (
                         <li
                           ref={dp.innerRef}

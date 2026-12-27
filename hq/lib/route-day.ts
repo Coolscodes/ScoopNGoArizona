@@ -1,6 +1,8 @@
 // Pure helpers for the Route work screen: money state, links and texts for a
 // stop. No database, no React, so all of it is testable.
 
+import { fullAddress } from './route-optimize';
+
 export interface StopMoney {
   price: number; // standing price per visit
   invoice: { status: string; amount: number } | null; // for the week of this visit
@@ -49,13 +51,10 @@ export function daySummary(stops: (StopMoney & { status: string })[]): DaySummar
   };
 }
 
-type Place = { address?: string | null; city?: string | null; zip?: string | null };
-
 // Driving directions in Apple Maps, from wherever he is now.
-export function navigateUrl(p: Place | null): string | null {
-  if (!p?.address?.trim()) return null;
-  const parts = [p.address, p.city, 'AZ', p.zip].map((x) => x?.trim()).filter(Boolean);
-  return `https://maps.apple.com/?dirflg=d&daddr=${encodeURIComponent(parts.join(', '))}`;
+export function navigateUrl(p: Parameters<typeof fullAddress>[0]): string | null {
+  const address = fullAddress(p);
+  return address && `https://maps.apple.com/?dirflg=d&daddr=${encodeURIComponent(address)}`;
 }
 
 function dialable(phone?: string | null): string | null {

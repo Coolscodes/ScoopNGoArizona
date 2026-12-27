@@ -16,6 +16,8 @@
 // PATCH /api/route   (one body, two supported actions)
 //   Reorder:   { action: 'reorder', date, order: string[] }  // ordered appointment ids
 //                -> 200 { ok: true, updated: number }
+//              Add standing: false to change this day only, leaving each
+//              client's usual order alone (used by Optimize route).
 //   Mark done: { action: 'status', id, status: 'completed' | 'scheduled' }
 //                -> 200 { ok: true, id, status }
 //   -> 400 on a malformed body, 500 on a database error.
@@ -152,6 +154,7 @@ export async function PATCH(request: Request) {
       // Also persist a STANDING order per client (customers.route_order) so every
       // future route for this day-of-week inherits it. Best-effort: if the column
       // doesn't exist yet (migration 002 not run), this no-ops without failing.
+      if (payload.standing === false) return NextResponse.json({ ok: true, updated });
       try {
         const ids = order as string[];
         const { data: rows } = await sb

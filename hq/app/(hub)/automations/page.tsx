@@ -4,6 +4,8 @@
 
 import { PageHeader } from '@/components/ui';
 import { supabaseServer } from '@/lib/supabase';
+import { ROUTE_HOME_KEY } from '@/lib/route-home';
+import { PLACES_KEY } from '@/lib/places';
 import type { Automation } from '@/lib/types';
 import { AutomationsList } from '@/components/automations/AutomationsList';
 
@@ -18,7 +20,7 @@ async function loadAutomations(): Promise<Automation[]> {
       .order('key', { ascending: true });
     if (error) throw error;
     // The cron heartbeat is a system record, not a user-facing toggle.
-    return ((data ?? []) as Automation[]).filter((a) => a.key !== 'cron_heartbeat');
+    return ((data ?? []) as Automation[]).filter((a) => !['cron_heartbeat', ROUTE_HOME_KEY, PLACES_KEY].includes(a.key));
   } catch {
     // Env keys may be placeholders / table may be empty, never crash the page.
     return [];

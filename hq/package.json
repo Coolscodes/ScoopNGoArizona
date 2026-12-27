@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --import tsx --test tests/meta-lead.test.ts tests/receipt.test.ts tests/route-day.test.ts",
+    "test": "node --import tsx --test tests/meta-lead.test.ts tests/receipt.test.ts tests/route-day.test.ts tests/route-optimize.test.ts",
     "import-meta-leads": "node --env-file=.env.local --import tsx scripts/import-meta-leads.ts"
   },
   "dependencies": {
