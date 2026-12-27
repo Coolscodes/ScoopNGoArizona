@@ -80,6 +80,7 @@ export function parseMetaLead(body: unknown): ParseResult {
   const input = body as Record<string, unknown>;
 
   const f = {} as Record<Field, string>;
+  const tooLong = new Set<Field>();
   for (const key of FIELDS) {
     const value = input[key] ?? '';
     if (typeof value !== 'string' && typeof value !== 'number') {
@@ -92,6 +93,11 @@ export function parseMetaLead(body: unknown): ParseResult {
     }
     f[key] = clean(String(value));
     if (f[key].length > MAX_LENGTH[key]) {
+      if (key === 'phone' || key === 'email') {
+        tooLong.add(key);
+        f[key] = f[key].slice(0, MAX_LENGTH[key]);
+        continue;
+      }
       return fail(`${key} is too long (max ${MAX_LENGTH[key]} characters)`);
     }
   }
@@ -104,15 +110,16 @@ export function parseMetaLead(body: unknown): ParseResult {
   if (metaId && !/^[A-Za-z0-9_-]+$/.test(metaId)) {
     return fail('meta_lead_id may only contain letters, numbers, dashes and underscores');
   }
-  if (phone) {
-    const digits = phone.replace(/\D/g, '').length;
-    if (!/^[+\d\s().-]+$/.test(phone) || digits < 7 || digits > 15) {
-      return fail('phone is not a valid phone number');
-    }
-  }
-  if (f.email && !/^[^\s@<>,]+@[^\s@<>,]+\.[^\s@<>,]+$/.test(f.email)) {
-    return fail('email is not a valid email address');
-  }
+  // A bad phone or email must not cost us the lead. The typed value goes in notes
+  // and the column stays empty, so nothing tries to text or email it.
+  const digits = phone.replace(/\D/g, '').length;
+  const badPhone =
+    Boolean(phone) &&
+    (tooLong.has('phone') || !/^[+\d\s().-]+$/.test(phone) || digits < 7 || digits > 15);
+  const badEmail =
+    Boolean(f.email) &&
+    (tooLong.has('email') || !/^[^\s@<>,]+@[^\s@<>,]+\.[^\s@<>,]+$/.test(f.email));
+  const email = badEmail ? '' : f.email;
   // An entirely blank lead means the Zap mapping is wrong, so say so.
   if (!f.full_name && !phone && !f.email) {
     return fail('At least one of full_name, phone or email is required');
@@ -127,7 +134,7 @@ export function parseMetaLead(body: unknown): ParseResult {
   const frequency = humanize(f.frequency);
   const city = placeName(f.city);
   const createdAt = f.created_time ? parseTime(f.created_time) : null;
-  const suspectPhone = Boolean(phone) && phoneLooksFake(phone);
+  const suspectPhone = badPhone || (Boolean(phone) && phoneLooksFake(phone));
 
   const extras = Object.entries(input)
     .filter(([key, v]) => !(key in MAX_LENGTH) && v !== null && v !== undefined && v !== '')
@@ -144,6 +151,7 @@ export function parseMetaLead(body: unknown): ParseResult {
     city && `City answer: ${city}`,
     isOutOfArea(zip) && `OUT OF SERVICE AREA (${zip})`,
     suspectPhone && `Phone looks invalid (${phone})`,
+    badEmail && `Email looks invalid (${f.email})`,
     f.created_time && !createdAt && `Submitted: ${f.created_time}`,
     ...extras,
     metaId && `meta:${metaId}`,
@@ -159,7 +167,7 @@ export function parseMetaLead(body: unknown): ParseResult {
         createdAt: createdAt ?? new Date().toISOString(),
         first,
         last,
-        email: f.email,
+        email,
         phone,
         zip,
         city,
@@ -171,8 +179,8 @@ export function parseMetaLead(body: unknown): ParseResult {
       row: {
         first_name: first,
         last_name: last,
-        phone,
-        email: f.email,
+        phone: badPhone ? '' : phone,
+        email,
         zip,
         dogs,
         service_type: frequency,

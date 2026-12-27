@@ -141,8 +141,6 @@ test('malformed payload returns 400 and creates nothing', async () => {
     '[]',
     'null',
     {},
-    { ...valid, phone: 'call me' },
-    { ...valid, email: 'nope' },
     { ...valid, full_name: { first: 'Dana' } },
     { ...valid, city: 'x'.repeat(201) },
     { ...valid, extra: 'x'.repeat(33_000) },
@@ -154,6 +152,31 @@ test('malformed payload returns 400 and creates nothing', async () => {
     assert.ok((await res.json()).error);
   }
   assert.equal(leads.length + emails.length, 0);
+});
+
+test('a bad phone or email still saves the lead, flagged, with an alert', async () => {
+  // What Meta's "Create lead" test button sends.
+  const dummy = '<test lead: dummy data for phone_number>';
+  const cases = [
+    { phone: dummy, email: 'test@fb.com' },
+    { phone: 'call me', email: 'nope' },
+    { phone: '4'.repeat(60), email: `${'x'.repeat(300)}@example.com` },
+  ];
+  for (const [i, c] of cases.entries()) {
+    const res = await send({ ...valid, ...c, meta_lead_id: `bad${i}` });
+    assert.equal(res.status, 200);
+    assert.equal(leads[i].phone, '');
+    assert.equal(leads[i].dogs, '2 dogs');
+    assert.match(leads[i].notes, /Phone looks invalid \(/);
+    assert.match(emails[i].text, /LOOKS FAKE/);
+  }
+  assert.ok(leads[0].notes.includes(dummy));
+  assert.equal(leads[0].email, 'test@fb.com');
+  assert.equal(leads[1].email, '');
+  assert.match(leads[1].notes, /Email looks invalid \(nope\)/);
+  assert.equal(leads[2].email, '');
+  assert.equal(emails.length, 3);
+  assert.equal((emails[1] as { reply_to?: string }).reply_to, undefined);
 });
 
 test('a failed alert does not fail the request', async () => {
