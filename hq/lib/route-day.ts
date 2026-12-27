@@ -51,10 +51,11 @@ export function daySummary(stops: (StopMoney & { status: string })[]): DaySummar
 
 type Place = { address?: string | null; city?: string | null; zip?: string | null };
 
+// Driving directions in Apple Maps, from wherever he is now.
 export function navigateUrl(p: Place | null): string | null {
   if (!p?.address?.trim()) return null;
   const parts = [p.address, p.city, 'AZ', p.zip].map((x) => x?.trim()).filter(Boolean);
-  return `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(parts.join(', '))}`;
+  return `https://maps.apple.com/?dirflg=d&daddr=${encodeURIComponent(parts.join(', '))}`;
 }
 
 function dialable(phone?: string | null): string | null {

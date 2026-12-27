@@ -60,7 +60,7 @@ test('links are built from messy phone numbers and addresses', () => {
   assert.equal(callUrl('(480) 555-0100'), 'tel:+14805550100');
   assert.equal(callUrl('555'), null);
   assert.equal(navigateUrl({ address: ' ' }), null);
-  assert.match(navigateUrl({ address: '1 Main St #4', city: 'Mesa' })!, /destination=1%20Main%20St%20%234%2C%20Mesa%2C%20AZ$/);
+  assert.match(navigateUrl({ address: '1 Main St #4', city: 'Mesa' })!, /^https:\/\/maps\.apple\.com\/\?dirflg=d&daddr=1%20Main%20St%20%234%2C%20Mesa%2C%20AZ$/);
   assert.match(textUrl('480 555 0100', 'a & b')!, /^sms:\+14805550100\?&body=a%20%26%20b$/);
 });
 
