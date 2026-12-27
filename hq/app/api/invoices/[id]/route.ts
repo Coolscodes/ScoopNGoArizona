@@ -18,7 +18,7 @@ import { NextResponse } from 'next/server';
 import { stripe, dollarsToCents } from '@/lib/stripe';
 import { supabaseServer } from '@/lib/supabase';
 import { getCurrentUser } from '@/lib/auth';
-import { weekFromPeriodStart } from '@/lib/charge-core';
+import { sendReceiptEmail, weekFromPeriodStart } from '@/lib/charge-core';
 import type { Customer, Invoice, PayMethod } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -184,6 +184,13 @@ export async function PATCH(request: Request, { params }: { params: { id: string
         method: 'card',
         paid_at: new Date().toISOString(),
         notes: `Stripe ${pi.id}`,
+      });
+
+      await sendReceiptEmail(customer, {
+        amount: invoice.amount,
+        period: invoice.period_start
+          ? `Week of ${weekFromPeriodStart(invoice.period_start).weekLabel}`
+          : 'Yard cleaning service',
       });
 
       return NextResponse.json({ ok: true, status: 'paid', charged: invoice.amount });

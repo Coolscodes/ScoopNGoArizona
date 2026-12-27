@@ -152,15 +152,27 @@ async function sendFailureEmail(
   }
 }
 
-async function sendReceiptEmail(
-  c: Customer,
-  weekLabel: string,
-  amount: number
-): Promise<void> {
+export interface ReceiptDetails {
+  amount: number;
+  period: string; // what was paid for, "Week of Jun 29 to Jul 5, 2026" or "January 2027"
+  visits?: string; // visit dates covered, when one charge pays for several
+}
+
+// Email the client a receipt. Every path that charges a card calls this after
+// the payment succeeds. Never throws: the money is already taken by then.
+export async function sendReceiptEmail(c: Customer, receipt: ReceiptDetails): Promise<void> {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) return;
+  const clientEmail = c.email?.trim();
+  const row = (label: string, value: string, style = '') =>
+    `<tr><td style="padding:8px 0;color:#555;">${label}</td><td style="padding:8px 0;${style}">${value}</td></tr>`;
+  // Without a client email the owner gets the receipt instead, labeled so it is
+  // obvious the client never saw it.
+  const ownerNote = clientEmail
+    ? ''
+    : `<p style="background:#fff3cd;padding:12px;border-radius:8px;"><strong>${fullName(c)} did not get this receipt.</strong> There is no email saved for them. Add one on their client page in HQ and future receipts will go straight to them.</p>`;
   try {
-    await fetch('https://api.resend.com/emails', {
+    const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${resendKey}`,
@@ -168,20 +180,22 @@ async function sendReceiptEmail(
       },
       body: JSON.stringify({
         from: FROM,
-        // Send to the client when we have their email; otherwise the owner
-        // still gets a copy so every charge leaves a paper trail.
-        to: c.email || OWNER_EMAIL,
-        reply_to: 'scoopngoarizona@gmail.com',
-        subject: `Receipt: Scoop N Go Arizona: Week of ${weekLabel}`,
+        to: clientEmail || OWNER_EMAIL,
+        reply_to: OWNER_EMAIL,
+        subject: clientEmail
+          ? `Receipt: Scoop N Go Arizona: ${receipt.period}`
+          : `No email on file for ${fullName(c)}, receipt not sent: ${receipt.period}`,
         html: `
           <div style="font-family:Arial,sans-serif;max-width:500px;margin:0 auto;padding:20px;">
+            ${ownerNote}
             <h2 style="color:#1b5e20;">Payment Receipt</h2>
             <p>Hi ${c.first_name},</p>
-            <p>Your card on file was charged for your weekly yard cleaning service. Here's your receipt:</p>
+            <p>Your card on file was charged for your yard cleaning service. Here's your receipt:</p>
             <table style="width:100%;border-collapse:collapse;margin:20px 0;">
-              <tr><td style="padding:8px 0;color:#555;">Service Week</td><td style="padding:8px 0;font-weight:bold;">${weekLabel}</td></tr>
-              <tr><td style="padding:8px 0;color:#555;">Service Type</td><td style="padding:8px 0;">${c.service_type || 'Weekly'}</td></tr>
-              <tr><td style="padding:8px 0;color:#555;">Amount Charged</td><td style="padding:8px 0;font-weight:bold;color:#1b5e20;">$${amount.toFixed(2)}</td></tr>
+              ${row('Service Period', receipt.period, 'font-weight:bold;')}
+              ${receipt.visits ? row('Visits', receipt.visits) : ''}
+              ${row('Service Type', c.service_type || 'Weekly')}
+              ${row('Amount Charged', `$${Number(receipt.amount).toFixed(2)}`, 'font-weight:bold;color:#1b5e20;')}
             </table>
             <p style="color:#555;font-size:14px;">Thank you for choosing Scoop N Go Arizona! 🐾</p>
             <p style="color:#555;font-size:14px;">Questions? Reply to this email or text us anytime.</p>
@@ -191,8 +205,11 @@ async function sendReceiptEmail(
         `,
       }),
     });
-  } catch {
-    // Non-fatal.
+    if (!res.ok) {
+      console.error(`receipt: Resend refused it for client ${c.id}:`, res.status, await res.text());
+    }
+  } catch (err) {
+    console.error(`receipt: send failed for client ${c.id}`, err);
   }
 }
 
@@ -356,7 +373,7 @@ export async function chargeCustomerForWeek(
         });
       }
 
-      await sendReceiptEmail(c, week.weekLabel, amount);
+      await sendReceiptEmail(c, { amount, period: `Week of ${week.weekLabel}` });
 
       return { name, status: 'charged', amount, week: week.weekLabel };
     }

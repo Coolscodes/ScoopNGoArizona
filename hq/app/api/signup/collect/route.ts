@@ -23,12 +23,13 @@ import { NextResponse } from 'next/server';
 import { stripe, dollarsToCents } from '@/lib/stripe';
 import { supabaseServer } from '@/lib/supabase';
 import { getCurrentUser } from '@/lib/auth';
-import { defaultPaymentMethodFor } from '@/lib/charge-core';
+import { defaultPaymentMethodFor, sendReceiptEmail } from '@/lib/charge-core';
 import { bookCoveredWeeks, invoiceStatusByWeek } from '@/lib/signup-booking';
 import { fullName, todayISO } from '@/lib/format';
 import type { Customer, PayMethod } from '@/lib/types';
 import {
   coveredVisits,
+  dayLabel,
   firstChargedVisit,
   isISODate,
   round2,
@@ -187,6 +188,15 @@ export async function POST(request: Request) {
     },
     existingByWeek
   );
+
+  // Only when the card was charged here, not for cash or Zelle collected by hand.
+  if (paymentIntentId) {
+    await sendReceiptEmail(customer, {
+      amount,
+      period: `First ${weeks.length} ${weeks.length === 1 ? 'visit' : 'visits'}`,
+      visits: weeks.map((w) => dayLabel(w.visitDate)).join(', '),
+    });
+  }
 
   return NextResponse.json({
     ok: problems.length === 0,

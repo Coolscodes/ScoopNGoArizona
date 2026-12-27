@@ -22,7 +22,7 @@ import { NextResponse } from 'next/server';
 import { stripe, dollarsToCents } from '@/lib/stripe';
 import { supabaseServer } from '@/lib/supabase';
 import { getCurrentUser } from '@/lib/auth';
-import { defaultPaymentMethodFor } from '@/lib/charge-core';
+import { defaultPaymentMethodFor, sendReceiptEmail } from '@/lib/charge-core';
 import { bookCoveredWeeks } from '@/lib/signup-booking';
 import { fullName } from '@/lib/format';
 import type { Customer } from '@/lib/types';
@@ -183,6 +183,12 @@ export async function POST(request: Request) {
     method: 'card',
     label: `$${bill.amount.toFixed(2)} ${bill.label} charge`,
     reference: piId,
+  });
+
+  await sendReceiptEmail(customer, {
+    amount: bill.amount,
+    period: bill.label,
+    visits: visitList(bill.visitDates),
   });
 
   return NextResponse.json({
