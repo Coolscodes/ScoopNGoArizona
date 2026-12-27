@@ -14,7 +14,7 @@ export default async function handler(req, res) {
     'line_items[0][price_data][currency]': 'usd',
     'line_items[0][price_data][product_data][name]': `Tip${techLabel} | Scoop N Go Arizona`,
     'line_items[0][price_data][product_data][description]': `Thank you so much! Your generosity means the world${tech_name ? ` to ${tech_name}` : ' to our team'}.\n100% of your tip goes directly to your technician.`,
-    'line_items[0][price_data][product_data][images][0]': 'https://scoopngoarizona.com/Scoopngologo.png',
+    'line_items[0][price_data][product_data][images][0]': 'https://www.scoopngoarizona.com/scoopngo-logo-shield.png',
     'line_items[0][price_data][unit_amount]': String(cents),
     'line_items[0][quantity]': '1',
     'mode': 'payment',

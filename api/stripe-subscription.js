@@ -66,7 +66,7 @@ export default async function handler(req, res) {
     'line_items[0][price_data][currency]': 'usd',
     'line_items[0][price_data][product_data][name]': productName,
     'line_items[0][price_data][product_data][description]': description,
-    'line_items[0][price_data][product_data][images][0]': 'https://scoopngoarizona.com/Scoopngologo.png',
+    'line_items[0][price_data][product_data][images][0]': 'https://www.scoopngoarizona.com/scoopngo-logo-shield.png',
     'line_items[0][price_data][unit_amount]': String(amount_cents),
     'line_items[0][quantity]': String(paidVisits),
     'mode': 'payment',
