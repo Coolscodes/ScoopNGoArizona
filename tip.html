@@ -96,6 +96,20 @@
     document.querySelectorAll('.tip-btn').forEach(b => b.classList.remove('selected'));
   }
 
+  // Receipt emails link here with the tech and amount already picked.
+  // Nothing is charged until they pay on Stripe.
+  (function prefill() {
+    const q = new URLSearchParams(window.location.search);
+    const tech = (q.get('tech') || '').trim().slice(0, 40);
+    if (tech) document.getElementById('techName').value = tech;
+    const amount = Number(q.get('amount'));
+    if (!Number.isInteger(amount) || amount < 1 || amount > 500) return;
+    document.getElementById('customAmt').value = amount;
+    document.querySelectorAll('.tip-btn').forEach(b => {
+      if (b.textContent === '$' + amount) b.classList.add('selected');
+    });
+  })();
+
   async function sendTip() {
     const techName = document.getElementById('techName').value.trim();
     const amount = parseFloat(document.getElementById('customAmt').value);

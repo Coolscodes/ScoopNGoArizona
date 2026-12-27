@@ -18,6 +18,7 @@ import { supabaseServer } from './supabase';
 import type { Customer, Invoice } from './types';
 import { fullName } from '@/lib/format';
 import { isMonthlyBilled } from './monthly-billing';
+import { renderReceipt, type ReceiptDetails } from './receipt-email';
 
 const OWNER_EMAIL = 'scoopngoarizona@gmail.com';
 // Domain verified in Resend (scoopngoarizona.com); requires RESEND_API_KEY in env.
@@ -152,30 +153,12 @@ async function sendFailureEmail(
   }
 }
 
-export interface ReceiptDetails {
-  amount: number;
-  period: string; // what was paid for, "Week of Jun 29 to Jul 5, 2026" or "January 2027"
-  visits?: string; // visit dates covered, when one charge pays for several
-  test?: boolean; // sample send with no charge behind it, labeled as such
-}
-
 // Email the client a receipt. Every path that charges a card calls this after
 // the payment succeeds. Never throws: the money is already taken by then.
 // Returns whether Resend accepted the email.
 export async function sendReceiptEmail(c: Customer, receipt: ReceiptDetails): Promise<boolean> {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) return false;
-  const clientEmail = c.email?.trim();
-  const row = (label: string, value: string, style = '') =>
-    `<tr><td style="padding:8px 0;color:#555;">${label}</td><td style="padding:8px 0;${style}">${value}</td></tr>`;
-  // Without a client email the owner gets the receipt instead, labeled so it is
-  // obvious the client never saw it.
-  const ownerNote = clientEmail
-    ? ''
-    : `<p style="background:#fff3cd;padding:12px;border-radius:8px;"><strong>${fullName(c)} did not get this receipt.</strong> There is no email saved for them. Add one on their client page in HQ and future receipts will go straight to them.</p>`;
-  const testNote = receipt.test
-    ? `<p style="background:#fff3cd;padding:12px;border-radius:8px;"><strong>This is a test.</strong> No card was charged and nothing is owed.</p>`
-    : '';
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -185,29 +168,9 @@ export async function sendReceiptEmail(c: Customer, receipt: ReceiptDetails): Pr
       },
       body: JSON.stringify({
         from: FROM,
-        to: clientEmail || OWNER_EMAIL,
+        to: c.email?.trim() || OWNER_EMAIL,
         reply_to: OWNER_EMAIL,
-        subject: clientEmail
-          ? `${receipt.test ? 'TEST ' : ''}Receipt: Scoop N Go Arizona: ${receipt.period}`
-          : `No email on file for ${fullName(c)}, receipt not sent: ${receipt.period}`,
-        html: `
-          <div style="font-family:Arial,sans-serif;max-width:500px;margin:0 auto;padding:20px;">
-            ${testNote}${ownerNote}
-            <h2 style="color:#1b5e20;">Payment Receipt</h2>
-            <p>Hi ${c.first_name},</p>
-            <p>Your card on file was charged for your yard cleaning service. Here's your receipt:</p>
-            <table style="width:100%;border-collapse:collapse;margin:20px 0;">
-              ${row('Service Period', receipt.period, 'font-weight:bold;')}
-              ${receipt.visits ? row('Visits', receipt.visits) : ''}
-              ${row('Service Type', c.service_type || 'Weekly')}
-              ${row('Amount Charged', `$${Number(receipt.amount).toFixed(2)}`, 'font-weight:bold;color:#1b5e20;')}
-            </table>
-            <p style="color:#555;font-size:14px;">Thank you for choosing Scoop N Go Arizona! 🐾</p>
-            <p style="color:#555;font-size:14px;">Questions? Reply to this email or text us anytime.</p>
-            <hr style="border:none;border-top:1px solid #eee;margin:20px 0;"/>
-            <p style="color:#aaa;font-size:12px;">Scoop N Go Arizona | East Valley, AZ | scoopngoarizona@gmail.com</p>
-          </div>
-        `,
+        ...renderReceipt(c, receipt),
       }),
     });
     if (!res.ok) {

@@ -34,7 +34,7 @@ test('goes to the client when there is an email', async () => {
   await sendReceiptEmail(client(' pat@example.com '), receipt);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, 'pat@example.com');
-  assert.match(sent[0].subject, /^Receipt: .*January 2027$/);
+  assert.match(sent[0].subject, /^Your Scoop N Go Arizona receipt, \$80\.00$/);
   assert.match(sent[0].html, /\$80\.00/);
   assert.match(sent[0].html, /Jan 4, Jan 13/);
   assert.doesNotMatch(sent[0].html, /did not get this receipt/);
@@ -66,16 +66,27 @@ test('a receipt problem never turns a good charge into a failure', async () => {
     const r = await chargeCustomerForWeek(sb, sk, client('pat@example.com'), week, 30);
     assert.equal(r.status, 'charged');
   }
-  assert.match(sent[0].subject, /Week of Dec 21 to Dec 27, 2026$/);
+  assert.match(sent[0].html, /Week of Dec 21 to Dec 27, 2026/);
 });
 
 test('a test receipt says so, a real one does not', async () => {
   assert.equal(await sendReceiptEmail(client('pat@example.com'), { ...receipt, test: true }), true);
   assert.equal(await sendReceiptEmail(client('pat@example.com'), receipt), true);
-  assert.match(sent[0].subject, /^TEST Receipt: /);
+  assert.match(sent[0].subject, /^TEST: Your /);
   assert.match(sent[0].html, /No card was charged/);
-  assert.match(sent[1].subject, /^Receipt: /);
+  assert.match(sent[1].subject, /^Your /);
   assert.doesNotMatch(sent[1].html, /No card was charged/);
   mode = 'refused';
   assert.equal(await sendReceiptEmail(client('pat@example.com'), receipt), false);
+});
+
+test('tip links go to the tip page and client text cannot inject html', async () => {
+  const c = { ...client('pat@example.com'), first_name: '<b>Pat</b>' } as Customer;
+  await sendReceiptEmail(c, receipt);
+  const { html } = sent[0];
+  for (const n of [3, 5, 10]) {
+    assert.ok(html.includes(`https://www.scoopngoarizona.com/tip?tech=Jett&amp;amount=${n}"`));
+  }
+  assert.ok(!html.includes('<b>Pat'));
+  assert.doesNotMatch(html.replace(/<style>[\s\S]*?<\/style>/, ''), /[\u2013\u2014]/);
 });
