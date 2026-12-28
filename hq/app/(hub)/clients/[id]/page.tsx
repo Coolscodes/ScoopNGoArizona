@@ -90,6 +90,9 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
                 stripeCustomerId={client.stripe_customer_id}
                 hasCard={Boolean(client.stripe_payment_method_id)}
                 price={client.price_per_visit ?? undefined}
+                phone={client.phone ?? undefined}
+                frequencyWeeks={client.frequency_weeks ?? undefined}
+                startDate={client.start_date ?? undefined}
                 monthly={isMonthlyBilled(client)}
               />
               <ClientForm client={client} />

@@ -115,12 +115,12 @@ function nextRouteDay(): string {
 }
 
 // A text message reads better without trailing cents on a round price.
-function dollars(amount: number): string {
+export function dollars(amount: number): string {
   return amount % 1 === 0 ? `$${amount}` : money(amount);
 }
 
 // The text he sends her, with her numbers already in it.
-function signupMessage(
+export function signupMessage(
   firstName: string,
   url: string,
   plan: SignupPlan,
@@ -900,7 +900,7 @@ function PlanPreview({
   );
 }
 
-function CopyButton({ label, value }: { label: string; value: string }) {
+export function CopyButton({ label, value }: { label: string; value: string }) {
   const toast = useToast();
   const [done, setDone] = useState(false);
   async function copy() {

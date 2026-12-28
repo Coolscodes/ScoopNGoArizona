@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button, useToast } from '@/components/ui';
+import { PaymentLinkButton } from './PaymentLinkButton';
 import { RecordPaymentButton } from './RecordPaymentButton';
 import { useCardSetupLink } from './useCardSetupLink';
 
@@ -16,6 +17,9 @@ export function ClientQuickActions({
   stripeCustomerId,
   hasCard,
   price,
+  phone,
+  frequencyWeeks,
+  startDate,
   monthly = false,
 }: {
   customerId: string;
@@ -24,6 +28,9 @@ export function ClientQuickActions({
   stripeCustomerId?: string;
   hasCard: boolean;
   price?: number;
+  phone?: string;
+  frequencyWeeks?: number;
+  startDate?: string;
   monthly?: boolean; // "bill monthly" flag: Charge month replaces Charge now
 }) {
   const router = useRouter();
@@ -214,6 +221,17 @@ export function ClientQuickActions({
         customerName={customerName}
         price={price}
       />
+      {!hasCard && (
+        <PaymentLinkButton
+          customerId={customerId}
+          customerName={customerName}
+          phone={phone}
+          price={price}
+          frequencyWeeks={frequencyWeeks}
+          startDate={startDate}
+          disabled={busy}
+        />
+      )}
       <Button variant="outline" size="sm" disabled={busy} onClick={setupLink}>
         {hasCard ? 'New card link' : 'Card setup link'}
       </Button>

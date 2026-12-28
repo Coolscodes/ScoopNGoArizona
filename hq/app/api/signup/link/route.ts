@@ -2,8 +2,13 @@
 // AND keeps the card she pays with.
 //
 //   POST /api/signup/link
-//     { customer_id, amount, covered_visits, free_visits, first_visit_date? }
+//     { customer_id, amount, covered_visits, free_visits, first_visit_date?, replace? }
 //     -> 200 { url, session_id, stripe_customer_id }
+//     replace: true turns off any earlier link still open, and refuses (409)
+//     when a signup link was already paid. The client page sends this.
+//
+//   GET /api/signup/link?customer_id=...
+//     -> 200 { paid, offer }  the client's last signup offer, to fill in a new link
 //
 // Why this exists next to /api/stripe/setup: that link saves a card and charges
 // nothing, which means a new client has to get out her card twice, once to save
@@ -24,6 +29,7 @@ import { getCurrentUser } from '@/lib/auth';
 import { fullName, todayISO } from '@/lib/format';
 import type { Customer } from '@/lib/types';
 import { cadenceLabel, isISODate, round2 } from '@/lib/signup-plan';
+import { readPriorSignup, retireOpenLinks, signupSessions } from '@/lib/signup-link';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +38,35 @@ const ORIGIN = process.env.NEXT_PUBLIC_BASE_URL || 'https://scoopngoarizona.com'
 function num(value: unknown, fallback: number): number {
   const n = typeof value === 'number' ? value : parseFloat(String(value));
   return Number.isFinite(n) ? n : fallback;
+}
+
+export async function GET(request: Request) {
+  try {
+    if (!(await getCurrentUser())) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+  } catch {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const id = new URL(request.url).searchParams.get('customer_id');
+  if (!id) return NextResponse.json({ error: 'customer_id is required' }, { status: 400 });
+
+  const { data, error } = await supabaseServer()
+    .from('customers')
+    .select('stripe_customer_id')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!data) return NextResponse.json({ error: 'Client not found' }, { status: 404 });
+
+  const stripeCustomerId = (data as Pick<Customer, 'stripe_customer_id'>).stripe_customer_id;
+  if (!stripeCustomerId) return NextResponse.json({ paid: false, offer: null });
+  try {
+    return NextResponse.json(readPriorSignup(await signupSessions(stripe(), stripeCustomerId)));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Could not reach Stripe';
+    return NextResponse.json({ error: message }, { status: 502 });
+  }
 }
 
 export async function POST(request: Request) {
@@ -49,6 +84,7 @@ export async function POST(request: Request) {
     covered_visits?: number;
     free_visits?: number;
     first_visit_date?: string;
+    replace?: boolean;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -90,6 +126,16 @@ export async function POST(request: Request) {
     // Same customer the card setup link would have used, created here when she
     // has never been billed before.
     let stripeCustomerId = customer.stripe_customer_id;
+    if (body.replace && stripeCustomerId) {
+      const earlier = await signupSessions(sk, stripeCustomerId);
+      if (readPriorSignup(earlier).paid) {
+        return NextResponse.json(
+          { error: 'They already paid a signup link. Press Check signup payment instead.' },
+          { status: 409 }
+        );
+      }
+      await retireOpenLinks(sk, earlier);
+    }
     if (!stripeCustomerId) {
       const created = await sk.customers.create({
         name,
