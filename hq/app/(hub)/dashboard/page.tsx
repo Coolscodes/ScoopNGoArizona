@@ -1,8 +1,10 @@
+import { Suspense } from 'react';
 import { PageHeader, StatCard } from '@/components/ui';
 import { dayMonth, money, shortDate, todayISO } from '@/lib/format';
 import { getDashboardData } from '@/components/dashboard/data';
 import { NeedsAttention } from '@/components/dashboard/NeedsAttention';
 import { UnclosedVisits } from '@/components/dashboard/UnclosedVisits';
+import { MoneyCheck, MoneyCheckLoading } from '@/components/dashboard/MoneyCheck';
 import { TodaysRoute } from '@/components/dashboard/TodaysRoute';
 
 // Always read fresh, this is the live "Today" overview.
@@ -48,7 +50,7 @@ export default async function DashboardPage() {
 
   return (
     <div>
-      <PageHeader title="Dashboard" subtitle={dayMonth(todayISO())} />
+      <PageHeader title="Today" subtitle={dayMonth(todayISO())} />
 
       <CronHealth lastRunAt={cronLastRunAt} failedSteps={cronFailedSteps} />
 
@@ -65,6 +67,9 @@ export default async function DashboardPage() {
 
       <NeedsAttention items={needsAttention} />
       <UnclosedVisits items={unclosedVisits} />
+      <Suspense fallback={<MoneyCheckLoading />}>
+        <MoneyCheck />
+      </Suspense>
 
       <h2 className="font-heading text-[0.8rem] font-bold text-muted uppercase tracking-wider mb-2">
         Today's route

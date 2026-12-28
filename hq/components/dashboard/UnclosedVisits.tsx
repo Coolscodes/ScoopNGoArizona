@@ -33,13 +33,19 @@ export function UnclosedVisits({ items }: { items: UnclosedVisit[] }) {
           no_charge: noCharge,
         }),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as {
+        error?: string;
+        billing?: { message: string | null } | null;
+        billingError?: boolean;
+      };
       if (!res.ok) throw new Error(data.error || 'Update failed');
       toast(
         status === 'skipped'
           ? `Skipped ${item.customerName} (${shortDate(item.scheduledAt)})`
           : `Marked ${item.customerName} done (${shortDate(item.scheduledAt)})`
       );
+      if (data.billing?.message) toast(data.billing.message, 'info');
+      if (data.billingError) toast('The visit saved, but its bill did not update. Check their client page.', 'error');
       router.refresh();
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Update failed', 'error');

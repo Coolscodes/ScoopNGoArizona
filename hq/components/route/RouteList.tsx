@@ -241,9 +241,16 @@ export function RouteList({
       const data = (await res.json().catch(() => ({}))) as {
         charge?: ChargeOutcome | null;
         paidThisWeek?: boolean;
+        billing?: { message: string | null } | null;
+        billingError?: boolean;
       };
       toast(doneMessage(next, noCharge, data.charge ?? null), chargeFailed(data.charge ?? null) ? 'error' : undefined);
       if (data.charge?.attempted) router.refresh();
+      if (data.billing?.message) {
+        toast(data.billing.message, 'info');
+        router.refresh();
+      }
+      if (data.billingError) toast('The visit saved, but its bill did not update. Check their client page.', 'error');
       // Undo cannot un-charge: if their week is already paid, say so.
       if (next !== 'completed' && data.paidThisWeek) {
         toast('Heads up: this week was already charged. Undo does not refund, handle any refund in Stripe.', 'info');

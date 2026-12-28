@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /api/
+Disallow: /hq/
+
+Sitemap: https://www.scoopngoarizona.com/sitemap.xml

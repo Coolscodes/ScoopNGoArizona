@@ -1,12 +1,15 @@
 // Workstream 3, Clients API (single record).
 //   GET    /api/clients/:id  -> 200 { client, dogs }
-//   PATCH  /api/clients/:id  { ...fields } -> 200 { client }
+//   PATCH  /api/clients/:id  { ...fields } -> 200 { client, archived?: string[] }
+//          Turning active off also clears upcoming visits, see lib/archive-client.ts.
 //   DELETE /api/clients/:id  -> 200 { ok }  (soft archive: active=false, preserves history)
 
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase';
 import type { Customer, Dog } from '@/lib/types';
 import { describeDbError } from '@/lib/db-error';
+import { todayISO } from '@/lib/format';
+import { afterArchive, afterReturn, nextVisitOnReturn } from '@/lib/archive-client';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,14 +51,39 @@ export async function PATCH(request: Request, { params }: { params: { id: string
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
   try {
-    const { data, error } = await supabaseServer()
+    const sb = supabaseServer();
+    const fields = pick(body);
+    const today = todayISO();
+    let wasActive: boolean | null = null;
+    if (fields.active !== undefined) {
+      const { data: row, error: readError } = await sb
+        .from('customers')
+        .select('active, next_visit_date, frequency_weeks')
+        .eq('id', params.id)
+        .single();
+      if (readError) throw readError;
+      const old = row as Pick<Customer, 'active' | 'next_visit_date' | 'frequency_weeks'>;
+      wasActive = Boolean(old.active);
+      if (!wasActive && fields.active) {
+        const next = nextVisitOnReturn(
+          fields.next_visit_date ?? old.next_visit_date,
+          fields.frequency_weeks ?? old.frequency_weeks,
+          today
+        );
+        if (next) fields.next_visit_date = next;
+      }
+    }
+    const { data, error } = await sb
       .from('customers')
-      .update(pick(body))
+      .update(fields)
       .eq('id', params.id)
       .select('*')
       .single();
     if (error) throw error;
-    return NextResponse.json({ client: data as Customer });
+    const archived =
+      wasActive && fields.active === false ? await afterArchive(sb, params.id, today) : undefined;
+    if (wasActive === false && fields.active) await afterReturn(sb, params.id, today);
+    return NextResponse.json({ client: data as Customer, archived });
   } catch (err) {
     const message = describeDbError(err, 'Failed to update client');
     return NextResponse.json({ error: message }, { status: 500 });
@@ -64,12 +92,14 @@ export async function PATCH(request: Request, { params }: { params: { id: string
 
 export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
   try {
-    const { error } = await supabaseServer()
+    const sb = supabaseServer();
+    const { error } = await sb
       .from('customers')
       .update({ active: false })
       .eq('id', params.id);
     if (error) throw error;
-    return NextResponse.json({ ok: true });
+    const archived = await afterArchive(sb, params.id, todayISO());
+    return NextResponse.json({ ok: true, archived });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to archive client';
     return NextResponse.json({ error: message }, { status: 500 });

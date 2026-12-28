@@ -117,7 +117,8 @@ async function createSetupSession(
     success_url: `${ORIGIN}/payment-success?type=card_saved&name=${encodeURIComponent(
       customerName
     )}`,
-    cancel_url: `${ORIGIN}/admin`,
+    // The client sees this page, so never send them to a staff login.
+    cancel_url: `${ORIGIN}/`,
     metadata: {
       customer_id: customer.id,
       customer_name: customerName,

@@ -68,13 +68,18 @@ export function ClientForm({
       return;
     }
 
-    const body = (await res.json().catch(() => null)) as { client?: Customer; error?: string } | null;
+    const body = (await res.json().catch(() => null)) as {
+      client?: Customer;
+      archived?: string[];
+      error?: string;
+    } | null;
     if (!res.ok || !body?.client) {
       toast(body?.error ? `Could not save client. ${body.error}` : 'Could not save client', 'error');
       return;
     }
 
     toast(isEdit ? 'Client updated' : 'Client added');
+    for (const line of body.archived ?? []) toast(line, 'info');
     setOpen(false);
     if (!isEdit) setDraft({ active: true, frequency_weeks: 1 });
     router.refresh();
@@ -166,7 +171,14 @@ export function ClientForm({
             checked={draft.active ?? true}
             onChange={(e) => set('active', e.target.checked)}
           />
-          Active
+          <span>
+            Active
+            {isEdit && client?.active && draft.active === false && (
+              <span className="block text-xs text-muted">
+                Saving takes their upcoming visits off the route and clears bills for those weeks.
+              </span>
+            )}
+          </span>
         </label>
         <label className="flex items-start gap-2 mb-4 text-sm">
           <input

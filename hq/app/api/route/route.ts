@@ -19,13 +19,15 @@
 //              Add standing: false to change this day only, leaving each
 //              client's usual order alone (used by Optimize route).
 //   Mark done: { action: 'status', id, status: 'completed' | 'scheduled' }
-//                -> 200 { ok: true, id, status }
+//                -> 200 { ok: true, id, status, billing, billingError? }
+//              Skipping also settles that week's money, see lib/skip-visit.ts.
 //   -> 400 on a malformed body, 500 on a database error.
 
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase';
 import { autoChargeOnCompletion, weekOfDate, type AutoChargeOutcome } from '@/lib/charge-core';
 import { todayISO } from '@/lib/format';
+import { moneyAfterSkip, moneyAfterUnskip, type SkipOutcome } from '@/lib/skip-visit';
 import type { Appointment, ApptStatus, Customer } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -190,11 +192,31 @@ export async function PATCH(request: Request) {
         );
       }
 
+      const { data: beforeRow, error: beforeError } = await sb
+        .from('appointments')
+        .select('id, customer_id, scheduled_at, status')
+        .eq('id', id)
+        .single();
+      if (beforeError) throw beforeError;
+      const before = beforeRow as Pick<Appointment, 'id' | 'customer_id' | 'scheduled_at' | 'status'>;
+
       const { error } = await sb
         .from('appointments')
         .update({ status })
         .eq('id', id);
       if (error) throw error;
+
+      // Settle the week's money before anything below reads or charges it. The
+      // visit change has already saved, so a failure here is reported, not thrown.
+      let billing: SkipOutcome | null = null;
+      let billingError = false;
+      try {
+        if (status === 'skipped' && before.status !== 'skipped') billing = await moneyAfterSkip(sb, before);
+        else if (status !== 'skipped' && before.status === 'skipped') billing = await moneyAfterUnskip(sb, before);
+      } catch (err) {
+        console.error('route: could not settle the bill for a skip', id, err);
+        billingError = true;
+      }
 
       let chargeOutcome: AutoChargeOutcome | null = null;
 
@@ -274,7 +296,15 @@ export async function PATCH(request: Request) {
         }
       }
 
-      return NextResponse.json({ ok: true, id, status, charge: chargeOutcome, paidThisWeek });
+      return NextResponse.json({
+        ok: true,
+        id,
+        status,
+        charge: chargeOutcome,
+        paidThisWeek: billing?.action === 'cleared' ? false : paidThisWeek,
+        billing,
+        billingError,
+      });
     }
 
     return NextResponse.json(

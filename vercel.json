@@ -1,14 +1,11 @@
 {
+  "redirects": [
+    { "source": "/admin", "destination": "https://hq.scoopngoarizona.com/dashboard", "permanent": false },
+    { "source": "/admin.html", "destination": "https://hq.scoopngoarizona.com/dashboard", "permanent": false }
+  ],
   "rewrites": [
-    { "source": "/admin", "destination": "/admin.html" },
     { "source": "/payment-success", "destination": "/payment-success.html" },
     { "source": "/tip", "destination": "/tip.html" },
     { "source": "/privacy", "destination": "/privacy.html" }
-  ],
-  "crons": [
-    {
-      "path": "/api/auto-invoice",
-      "schedule": "0 8 * * 3,5"
-    }
   ]
 }

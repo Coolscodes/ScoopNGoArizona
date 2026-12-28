@@ -149,7 +149,7 @@ async function sendFailureEmail(
               <tr><td style="padding:8px 0;color:#555;">Reason</td><td style="padding:8px 0;color:#c62828;">${reason}</td></tr>
             </table>
             <p>You may need to send them a new card setup link or follow up directly.</p>
-            <a href="https://www.scoopngoarizona.com/admin" style="display:inline-block;background:#1b5e20;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:bold;">Open Admin</a>
+            <a href="https://hq.scoopngoarizona.com/clients" style="display:inline-block;background:#1b5e20;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:bold;">Open HQ</a>
           </div>
         `,
       }),

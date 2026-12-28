@@ -10,6 +10,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase';
 import { customerForToken } from '@/components/portal/data';
+import { moneyAfterSkip } from '@/lib/skip-visit';
 import type { Appointment } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
     // Find this customer's next scheduled appointment.
     const { data: next, error: findErr } = await sb
       .from('appointments')
-      .select('id')
+      .select('id, scheduled_at')
       .eq('customer_id', customer.id)
       .eq('status', 'scheduled')
       .gte('scheduled_at', nowISO)
@@ -53,7 +54,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, skipped: null });
     }
 
-    const apptId = (next as Pick<Appointment, 'id'>).id;
+    const { id: apptId, scheduled_at } = next as Pick<Appointment, 'id' | 'scheduled_at'>;
 
     // Update is double-scoped (id + customer_id) as defense in depth so the token
     // holder can only ever flip an appointment they own.
@@ -63,6 +64,13 @@ export async function POST(request: Request) {
       .eq('id', apptId)
       .eq('customer_id', customer.id);
     if (upErr) throw upErr;
+
+    // The visit is skipped either way. If this fails, the Money check shows it.
+    try {
+      await moneyAfterSkip(sb, { id: apptId, customer_id: customer.id, scheduled_at });
+    } catch (err) {
+      console.error('portal skip: could not settle the bill', apptId, err);
+    }
 
     return NextResponse.json({ ok: true, skipped: apptId });
   } catch (err) {
