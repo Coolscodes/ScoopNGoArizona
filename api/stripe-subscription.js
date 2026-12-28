@@ -10,12 +10,12 @@ export default async function handler(req, res) {
 
   // Intro block bought up front, plus the cadence the ongoing service will run on later.
   // freeFirst is the new-client special: first cleanup free no matter the size of the job.
-  //   weekly:   FREE first + 4 paid weekly visits  = 5 visits
+  //   weekly:   FREE first + 3 paid weekly visits  = 4 visits
   //   biweekly: FREE first + 3 paid bi-weekly visits = 4 visits
   //   monthly:  1 paid visit, no free cleanup
   //   onetime:  single cleanup, no ongoing service
   const intros = {
-    weekly:   { paidVisits: 4, freeFirst: true,  cadence: 'every week' },
+    weekly:   { paidVisits: 3, freeFirst: true,  cadence: 'every week' },
     biweekly: { paidVisits: 3, freeFirst: true,  cadence: 'every 2 weeks' },
     monthly:  { paidVisits: 1, freeFirst: false, cadence: 'every month' },
     onetime:  null,

@@ -73,7 +73,7 @@
       {
         "@type": "Question",
         "name": "Is the first cleanup really free?",
-        "acceptedAnswer": { "@type": "Answer", "text": "Yes! It is our new-client special on weekly and bi-weekly plans. On weekly, your first week is free and you prepay your next 4 weeks up front, so you get 5 weeks of service for the price of 4. On bi-weekly, your first cleanup is free and you prepay your next 3 visits. After your prepaid intro, you simply pay per visit on each service day. It applies no matter how big or small the first job is." }
+        "acceptedAnswer": { "@type": "Answer", "text": "Yes! It is our new-client special on weekly and bi-weekly plans. On weekly, your first week is free and you prepay your next 3 weeks up front, so you get 4 weeks of service for the price of 3. On bi-weekly, your first cleanup is free and you prepay your next 3 visits. After your prepaid intro, you simply pay per visit on each service day. It applies no matter how big or small the first job is." }
       },
       {
         "@type": "Question",
@@ -557,7 +557,7 @@
       <p class="section-sub">Customize your service and see your exact price instantly. No quotes to wait on, no surprises.</p>
     </div>
 
-    <div class="offer-banner reveal">🎉 New Client Special: <strong>Your first cleanup is FREE</strong> on any weekly or bi-weekly plan.<span class="sub">Weekly: first week free, then prepay your next 4 weeks (5 weeks for the price of 4). Bi-weekly: first cleanup free, then prepay your next 3 visits. After that, just pay per visit. No matter how big or small the first job is.</span></div>
+    <div class="offer-banner reveal">🎉 New Client Special: <strong>Your first cleanup is FREE</strong> on any weekly or bi-weekly plan.<span class="sub">Weekly: first week free, then prepay your next 3 weeks (4 weeks for the price of 3). Bi-weekly: first cleanup free, then prepay your next 3 visits. After that, just pay per visit. No matter how big or small the first job is.</span></div>
 
     <div class="pricing-configurator reveal">
       <!-- Step 1: Frequency -->
@@ -719,7 +719,7 @@
       <div class="faq-item"><button class="faq-q" onclick="toggleFaq(this)">Do I need to be home when you come? <span class="faq-arrow">▼</span></button><div class="faq-a"><div>Not at all! As long as we can access your yard, we'll handle everything. You'll get a text when we're done, plus a photo of your closed and secured gate, so you always know the job is complete.</div></div></div>
       <div class="faq-item"><button class="faq-q" onclick="toggleFaq(this)">What do you do with the waste? <span class="faq-arrow">▼</span></button><div class="faq-a"><div>We scoop everything and double-bag it, then place it neatly in your outdoor trash can, no extra charge. Want it gone completely? Add haul-away ($5/visit weekly, $10 bi-weekly, $15 monthly) and we'll take it off your property. Either way, you never touch it.</div></div></div>
       <div class="faq-item"><button class="faq-q" onclick="toggleFaq(this)">How much does it cost? <span class="faq-arrow">▼</span></button><div class="faq-a"><div>Weekly service starts at $15/visit for 1 dog. Bi-weekly starts at $25 and monthly starts at $45. Additional dogs are just a few dollars more. New weekly and bi-weekly clients get their first cleanup free, prepay a few intro visits up front, then simply pay per visit on each service day. Use the pricing configurator above to get your exact price instantly!</div></div></div>
-      <div class="faq-item"><button class="faq-q" onclick="toggleFaq(this)">Is the first cleanup really free? <span class="faq-arrow">▼</span></button><div class="faq-a"><div>Yes! It's our new-client special on weekly and bi-weekly plans. On weekly, your first week is free and you prepay your next 4 weeks up front, so you get 5 weeks of service for the price of 4. On bi-weekly, your first cleanup is free and you prepay your next 3 visits. After your prepaid intro, you simply pay per visit on each service day. It applies no matter how big or small the first job is.</div></div></div>
+      <div class="faq-item"><button class="faq-q" onclick="toggleFaq(this)">Is the first cleanup really free? <span class="faq-arrow">▼</span></button><div class="faq-a"><div>Yes! It's our new-client special on weekly and bi-weekly plans. On weekly, your first week is free and you prepay your next 3 weeks up front, so you get 4 weeks of service for the price of 3. On bi-weekly, your first cleanup is free and you prepay your next 3 visits. After your prepaid intro, you simply pay per visit on each service day. It applies no matter how big or small the first job is.</div></div></div>
       <div class="faq-item"><button class="faq-q" onclick="toggleFaq(this)">What areas do you serve? <span class="faq-arrow">▼</span></button><div class="faq-a"><div>We serve the East Valley: Gilbert, Chandler, Mesa, Queen Creek and San Tan Valley. Covered zip codes are 85233, 85234, 85295, 85296, 85297, 85298, 85224, 85225, 85226, 85248, 85249, 85286, 85142, 85140, 85143, 85202, 85204, 85205, 85206, 85208, 85209, 85210 and 85212. Just outside that? Send us your zip and we will tell you straight away.</div></div></div>
       <div class="faq-item"><button class="faq-q" onclick="toggleFaq(this)">Is there a contract or long-term commitment? <span class="faq-arrow">▼</span></button><div class="faq-a"><div>No contracts required! You can start or stop service at any time. We believe in earning your business with great service, not locking you in.</div></div></div>
     </div>
@@ -867,7 +867,7 @@
     document.getElementById('pricePer').textContent = '/visit';
 
     // New-client special applies to weekly & bi-weekly only.
-    var prepaidVisits = { weekly: 4, biweekly: 3 }[_plan] || 0;
+    var prepaidVisits = { weekly: 3, biweekly: 3 }[_plan] || 0;
     var hasOffer = prepaidVisits > 0;
 
     // Billing estimate (offer plans: prepay intro up front, then pay per visit)
