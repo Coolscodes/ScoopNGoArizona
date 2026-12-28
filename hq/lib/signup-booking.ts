@@ -110,7 +110,7 @@ export async function bookCoveredWeeks(
 
       // The free week gets no payments row: no money changed hands for it.
       if (week.amount > 0) {
-        await sb.from('payments').insert({
+        const { error: payError } = await sb.from('payments').insert({
           invoice_id: invoiceId,
           amount: week.amount,
           method: options.method,
@@ -119,6 +119,11 @@ export async function bookCoveredWeeks(
             ? `${options.label}, Stripe ${options.reference}`
             : `${options.label}, recorded in HQ (${options.method})`,
         });
+        if (payError) {
+          // Reopen the week, or a second try would see it as paid and skip it.
+          await sb.from('invoices').update({ status: 'sent' }).eq('id', invoiceId);
+          throw new Error(payError.message);
+        }
       }
     } catch (err) {
       problems.push(`${week.weekLabel}: ${err instanceof Error ? err.message : 'write failed'}`);

@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { PageHeader, Card, Avatar, StatusPill, Badge } from '@/components/ui';
 import { ClientForm } from '@/components/clients/ClientForm';
 import { ClientQuickActions } from '@/components/clients/ClientQuickActions';
+import { WebsitePurchaseCard } from '@/components/clients/WebsitePurchaseCard';
 import { DogsEditor } from '@/components/clients/DogsEditor';
 import { FlagsEditor } from '@/components/clients/FlagsEditor';
 import { UndoPaidButton } from '@/components/invoices/UndoPaidButton';
@@ -100,6 +101,10 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
           }
         />
       </div>
+
+      {client.stripe_customer_id && (!client.start_date || !invoices.some((i) => i.status === 'paid')) && (
+        <WebsitePurchaseCard customerId={client.id} />
+      )}
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card className="p-5">

@@ -140,7 +140,9 @@ export function buildMoneyCheck(input: {
         kind: 'not_in_hq',
         customerId: c?.id ?? null,
         name,
-        text: c
+        text: c && !invoicesBy.has(c.id) && !visitsBy.has(c.id)
+          ? `Paid ${usd(ch.net)} on ${dayLabel(ch.created)} and has no visits yet. Open them to pick the first day.`
+          : c
           ? `Paid ${usd(ch.net)} in Stripe on ${dayLabel(ch.created)}, but ${usd(gap / 100)} is not recorded here.`
           : `Paid ${usd(ch.net)} in Stripe on ${dayLabel(ch.created)}, but no client here matches.`,
       });

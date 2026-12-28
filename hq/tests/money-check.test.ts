@@ -20,6 +20,8 @@ const kinds = (r: ReturnType<typeof run>) => r.problems.map((p) => p.kind);
 
 test('a signup paid in Stripe but not booked is caught', () => {
   assert.deepEqual(kinds(run({ charges: [charge(50)] })), ['not_in_hq']);
+  assert.match(run({ charges: [charge(50)] }).problems[0].text, /pick the first day/);
+  assert.match(run({ charges: [charge(50)], visits: [visit('2026-12-30', 'scheduled')] }).problems[0].text, /not recorded here/);
   assert.deepEqual(kinds(run({ charges: [charge(50)], invoices: [inv('2026-12-28', 50, { payments: [pay(50, 'Stripe pi_A')] })] })).filter((k) => k === 'not_in_hq'), []);
 });
 

@@ -186,7 +186,7 @@ export default async function handler(req, res) {
   if (event.type === 'checkout.session.completed') {
     const session = event.data.object;
     const {
-      invoice_id, plan, dogs, deodorizer, customer_name, customer_id,
+      invoice_id, plan, dogs, deodorizer, haul_away, customer_name, customer_id,
       paid_visits, intro_visits, free_first_cleanup, cadence, per_visit_cents,
     } = session.metadata || {};
 
@@ -310,9 +310,10 @@ export default async function handler(req, res) {
       const isOneTime = plan === 'onetime';
       const dogCount = parseInt(dogs) || 1;
       const hasDeod = deodorizer === 'true';
+      const hasHaul = haul_away === 'true';
 
-      // Intro blocks are sold as a one-time charge, so recurring billing still has to be set
-      // up by hand once the service day is confirmed. Everything below spells that out.
+      // Checkout never asks for an exact date, so the visits are booked from the client
+      // page in HQ once the first day is agreed (hq/lib/website-purchase.ts).
       const paidVisits  = parseInt(paid_visits) || 0;
       const introVisits = parseInt(intro_visits) || paidVisits;
       const freeFirst   = free_first_cleanup === 'true';
@@ -320,7 +321,7 @@ export default async function handler(req, res) {
       const amountPaidLabel = typeof session.amount_total === 'number' ? `$${(session.amount_total / 100).toFixed(2)}` : 'see Stripe';
       const introLine = isOneTime
         ? 'Booked one-time cleanup online via Stripe (paid).'
-        : `Paid intro block online via Stripe: ${introVisits} visit${introVisits > 1 ? 's' : ''}${freeFirst ? ` (first cleanup FREE + ${paidVisits} prepaid)` : ''}. RECURRING BILLING NOT SET UP YET, start it in Stripe once the service day is confirmed.`;
+        : `Paid intro block online via Stripe: ${introVisits} visit${introVisits > 1 ? 's' : ''}${freeFirst ? ` (first cleanup FREE + ${paidVisits} prepaid)` : ''}.`;
 
       // Keep the card that just paid as the customer's default so the ongoing subscription
       // can be created later without asking for it again.
@@ -378,7 +379,7 @@ export default async function handler(req, res) {
             }),
             ...(stripeCustomerId ? { stripe_customer_id: stripeCustomerId } : {}),
             ...(savedPmId ? { stripe_payment_method_id: savedPmId } : {}),
-            yard_notes: `${introLine} ${dogCount} dog${dogCount > 1 ? 's' : ''}${hasDeod ? ' + deodorizer' : ''}.${firstCleanLabel ? ` First cleanup: ${firstCleanLabel}.` : ''} Address is the card billing address, confirm where the yard is.`,
+            yard_notes: `${introLine} ${dogCount} dog${dogCount > 1 ? 's' : ''}${hasDeod ? ' + deodorizer' : ''}${hasHaul ? ' + HAUL AWAY, take the waste with you' : ''}.${firstCleanLabel ? ` First cleanup: ${firstCleanLabel}.` : ''} Address is the card billing address, confirm where the yard is.`,
           });
           const custData = await custRes.json().catch(() => null);
           customerId = Array.isArray(custData) ? custData[0]?.id || null : null;
@@ -414,9 +415,9 @@ export default async function handler(req, res) {
           reply_to: email || 'noreply@stripe.com',
           subject: (saveError ? '⚠️ ADD TO HQ BY HAND: ' : '') + (isOneTime
             ? `💰 One-Time Cleanup Booked & Paid: ${name || 'New Client'}`
-            : `💳 Intro Paid, Set Up Billing: ${name || 'New Client'} (${planLabel})`),
+            : `💳 New Client Paid, Pick First Visit: ${name || 'New Client'} (${planLabel})`),
           text: `
-${isOneTime ? 'One-time cleanup booked and PAID online!' : `${planLabel} intro block PAID online. Recurring billing still needs to be set up.`}
+${isOneTime ? 'One-time cleanup booked and PAID online!' : `${planLabel} plan PAID online. Pick their first visit day in HQ.`}
 
 Name:        ${name || 'Unknown'}
 Email:       ${email || 'Not provided'}
@@ -425,18 +426,20 @@ Address:     ${[street, addr.city, addr.state, addr.postal_code].filter(Boolean)
 Plan:        ${planLabel}
 Dogs:        ${dogCount}
 Deod:        ${hasDeod ? 'Yes' : 'No'}
+Haul away:   ${hasHaul ? 'YES, take the waste with you' : 'No'}
 First clean: ${firstCleanLabel || 'Not specified'}
 Paid today:  ${amountPaidLabel}${isOneTime ? '' : ` (${introVisits} visit${introVisits > 1 ? 's' : ''}${freeFirst ? `, first cleanup free + ${paidVisits} prepaid` : ''})`}
-${isOneTime ? '' : `
+
 NEXT STEPS
-1. Text them to confirm the service day and start date.
-2. Their intro covers ${introVisits} visit${introVisits > 1 ? 's' : ''}. When those run out, bill them at ${perVisit || 'their per-visit rate'}/visit ${cadence || planLabel.toLowerCase()}, either from HQ auto-charge or a Stripe subscription.
-3. Card on file: ${savedPmId ? 'saved and set as their default, so HQ can auto-charge it.' : 'NOT saved automatically, ask for it before the intro runs out.'}
+1. Text them to agree on the first day.
+2. Open them in HQ and pick that day. HQ books the visit and marks what they paid for.
+${isOneTime ? '' : `3. Their intro covers ${introVisits} visit${introVisits > 1 ? 's' : ''}. When those run out, bill them at ${perVisit || 'their per-visit rate'}/visit ${cadence || planLabel.toLowerCase()} from HQ.
+4. Card on file: ${savedPmId ? 'saved, so HQ can charge it.' : 'NOT saved automatically, ask for it before the intro runs out.'}
 `}
 ${saveError
   ? `WARNING: they PAID but could NOT be saved to HQ (${saveError}). Add them by hand.`
   : 'They are already in your Clients list in HQ. The address above is their card billing address, so confirm where the yard is.'}
-Log in at https://hq.scoopngoarizona.com to schedule their ${isOneTime ? 'cleanup' : 'first service'}.
+${customerId ? `Open them in HQ: https://hq.scoopngoarizona.com/clients/${customerId}` : 'Log in at https://hq.scoopngoarizona.com'}
 
 Stripe Customer ID: ${stripeCustomerId || 'N/A'}
           `.trim(),
