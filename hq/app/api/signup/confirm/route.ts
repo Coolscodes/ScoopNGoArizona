@@ -16,10 +16,9 @@
 // Safe to call as often as he likes: paid weeks are left alone, and the card
 // save is the same write every time.
 //
-// This deliberately does not use a Stripe webhook. The live webhook lives in
-// the marketing site deployment, not here, and pointing a second endpoint at
-// HQ would mean this logic existing in two codebases and a dashboard step to
-// set up. He is standing in the app anyway when he asks.
+// The live Stripe webhook (api/stripe-webhook.js, in the marketing site
+// deployment) does the same two things the moment she pays. This is the by-hand
+// backup for when that did not happen.
 //
 // Staff session only.
 
@@ -145,7 +144,34 @@ export async function POST(request: Request) {
     });
   }
 
-  const cardSaved = await keepTheCard(sk, sb, customer, session);
+  const piId =
+    typeof session.payment_intent === 'string'
+      ? session.payment_intent
+      : session.payment_intent?.id;
+
+  // Checkout still says "paid" after a refund, so ask about the charge itself.
+  if (piId) {
+    try {
+      const pi = await sk.paymentIntents.retrieve(piId, { expand: ['latest_charge'] });
+      const charge = pi.latest_charge;
+      const refunded = charge && typeof charge !== 'string' ? charge.amount_refunded : 0;
+      if (refunded > 0) {
+        return NextResponse.json({
+          paid: false,
+          card_saved: Boolean(customer.stripe_payment_method_id),
+          reason: `$${(refunded / 100).toFixed(2)} of that signup was refunded, so nothing was recorded.`,
+        });
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not reach Stripe';
+      return NextResponse.json({ error: message }, { status: 502 });
+    }
+  }
+
+  // A card already on file may be newer than the one that paid the signup.
+  const cardSaved = customer.stripe_payment_method_id
+    ? true
+    : await keepTheCard(sk, sb, customer, session);
 
   // The plan is read off the session, so it is whatever the link was created
   // for, not whatever the browser is holding now.
@@ -174,10 +200,31 @@ export async function POST(request: Request) {
   }
 
   const weeks = coveredVisits(firstVisit, plan);
-  const piId =
-    typeof session.payment_intent === 'string'
-      ? session.payment_intent
-      : session.payment_intent?.id;
+
+  // The webhook normally books these the moment she pays. Visits can be moved to
+  // other weeks afterwards, so check for the payment itself, or a moved week
+  // would be booked a second time.
+  if (piId) {
+    const { data: seen, error } = await sb
+      .from('payments')
+      .select('amount')
+      .like('notes', `%${piId}%`);
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    const recorded = round2(
+      ((seen ?? []) as { amount: number }[]).reduce((sum, p) => sum + Number(p.amount), 0)
+    );
+    if (amount > 0 && recorded >= amount) {
+      return NextResponse.json({
+        paid: true,
+        card_saved: cardSaved,
+        amount,
+        weeks: weeks.map((w) => ({ ...w, booked: 'already paid' })),
+        first_charged_visit: firstChargedVisit(firstVisit, plan),
+      });
+    }
+  }
 
   const { weeks: booked, problems } = await bookCoveredWeeks(sb, customer, weeks, {
     method: 'card',

@@ -130,10 +130,11 @@ export function ClientQuickActions({
     }
   }
 
-  // A client who has a Stripe customer but no saved card is usually one who
-  // paid a signup link that nobody came back to confirm. This asks Stripe,
-  // then keeps the card and marks the weeks the payment bought. It is the same
-  // endpoint the signup screen calls, and it charges nothing.
+  // Backup for a signup payment that never reached the books. This asks Stripe,
+  // keeps the card if none is on file, and marks the weeks the payment bought.
+  // It is the same endpoint the signup screen calls, and it charges nothing.
+  // It stays available with a card on file, because a saved card does not prove
+  // the weeks were recorded.
   async function checkSignup() {
     setBusy(true);
     try {
@@ -164,7 +165,7 @@ export function ClientQuickActions({
         data.problems?.length
           ? `Paid, but check: ${data.problems[0]}`
           : `Signup found. ${data.card_saved ? 'Card saved' : 'Card not saved'}${
-              marked ? `, ${marked} week${marked > 1 ? 's' : ''} marked paid` : ''
+              marked ? `, ${marked} week${marked > 1 ? 's' : ''} marked paid` : ', weeks already recorded'
             }.`,
         data.problems?.length ? 'error' : 'success'
       );
@@ -216,7 +217,7 @@ export function ClientQuickActions({
       <Button variant="outline" size="sm" disabled={busy} onClick={setupLink}>
         {hasCard ? 'New card link' : 'Card setup link'}
       </Button>
-      {!hasCard && (
+      {(!hasCard || stripeCustomerId) && (
         <Button
           variant="outline"
           size="sm"

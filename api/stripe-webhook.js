@@ -25,6 +25,112 @@ async function supabase(path, method, body) {
   });
 }
 
+// Same as supabase(), but a rejected request throws instead of passing quietly.
+async function supabaseOrThrow(path, method, body) {
+  const res = await supabase(path, method, body);
+  if (!res.ok) throw new Error(`${method} ${path.split('?')[0]}: HTTP ${res.status} ${await res.text()}`);
+  return res;
+}
+
+const addDays = (iso, days) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+const dayLabel = (iso) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+// Puts a paid HQ signup on the books: one paid invoice per covered week, plus a
+// payments row for each week that cost money. This mirrors coveredVisits() in
+// hq/lib/signup-plan.ts and bookCoveredWeeks() in hq/lib/signup-booking.ts. This
+// site deploys separately from HQ and cannot import them, so change them
+// together (hq/tests/signup-webhook.test.ts compares the two).
+//
+// Safe to run twice: money already recorded and weeks already paid are skipped.
+async function bookSignupWeeks(session, customerId, piId) {
+  const meta = session.metadata || {};
+  const covered = Math.max(0, parseInt(meta.covered_visits) || 0);
+  if (!covered || !/^\d{4}-\d{2}-\d{2}$/.test(meta.first_visit || '')) return;
+  const free = Math.min(covered, Math.max(0, parseInt(meta.free_visits) || 0));
+  const totalCents = Math.round((parseFloat(meta.signup_amount) || (session.amount_total || 0) / 100) * 100);
+
+  // Visits can be moved to other weeks after booking, so go by the payment
+  // itself and not only by which weeks look paid.
+  const seen = await (await supabaseOrThrow(`payments?notes=like.*${piId}*&select=amount`, 'GET')).json();
+  const seenCents = seen.reduce((sum, p) => sum + Math.round(Number(p.amount) * 100), 0);
+  if (totalCents > 0 && seenCents >= totalCents) return;
+
+  const customers = await (
+    await supabaseOrThrow(`customers?id=eq.${customerId}&select=frequency_weeks`, 'GET')
+  ).json();
+  if (!customers[0]) {
+    console.error('stripe-webhook: paid signup for a client no longer in HQ:', customerId, piId);
+    return;
+  }
+  const freq = customers[0].frequency_weeks > 0 ? customers[0].frequency_weeks : 1;
+
+  const invoices = await (
+    await supabaseOrThrow(`invoices?customer_id=eq.${customerId}&select=id,status,period_start`, 'GET')
+  ).json();
+
+  const paidCount = covered - free;
+  const eachCents = paidCount ? Math.floor(totalCents / paidCount) : 0;
+  const label = `$${(totalCents / 100).toFixed(2)} signup`;
+
+  for (let i = 0; i < covered; i++) {
+    const visitDate = addDays(meta.first_visit, i * freq * 7);
+    const weekday = new Date(`${visitDate}T00:00:00Z`).getUTCDay(); // 0 is Sunday
+    const start = addDays(visitDate, weekday === 0 ? -6 : 1 - weekday);
+    const end = addDays(start, 6);
+    const rows = invoices.filter((inv) => inv.period_start === start);
+    if (rows.some((inv) => inv.status === 'paid')) continue;
+
+    const isFree = i < free;
+    // The last paid week takes any leftover cents.
+    const cents = isFree ? 0 : i === covered - 1 ? totalCents - eachCents * (paidCount - 1) : eachCents;
+    const amount = cents / 100;
+    const week = `Week of ${dayLabel(start)} to ${dayLabel(end)}, ${start.slice(0, 4)}`;
+    const fields = {
+      amount,
+      status: 'paid',
+      notes: isFree ? `${week}, first visit free (signup offer)` : `${week}, prepaid in the ${label}`,
+      stripe_payment_intent_id: piId,
+    };
+
+    let invoiceId = rows[0]?.id;
+    if (invoiceId) {
+      await supabaseOrThrow(`invoices?id=eq.${invoiceId}`, 'PATCH', fields);
+    } else {
+      const created = await (
+        await supabaseOrThrow('invoices', 'POST', {
+          customer_id: customerId,
+          due_date: visitDate,
+          period_start: start,
+          period_end: end,
+          ...fields,
+        })
+      ).json();
+      invoiceId = created[0].id;
+    }
+
+    if (amount > 0) {
+      try {
+        await supabaseOrThrow('payments', 'POST', {
+          invoice_id: invoiceId,
+          amount,
+          method: 'card',
+          paid_at: new Date().toISOString(),
+          notes: `${label}, Stripe ${piId}`,
+        });
+      } catch (err) {
+        // Reopen the week, or the retry would see it as paid and skip it.
+        await supabase(`invoices?id=eq.${invoiceId}`, 'PATCH', { status: 'sent' });
+        throw err;
+      }
+    }
+  }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
 
@@ -109,8 +215,8 @@ export default async function handler(req, res) {
     // HQ signup links (hq/app/api/signup/link) are payment sessions that keep the
     // card via setup_future_usage. Stripe saves it on its side, but HQ reads
     // stripe_payment_method_id from Supabase to know there is a card on file, so
-    // copy it over the moment the payment lands. The covered weeks are still
-    // booked by "Check signup payment" in HQ; this only saves the card.
+    // copy it over the moment the payment lands, then put the weeks it bought on
+    // the books. "Check signup payment" in HQ does the same job by hand.
     if (
       session.mode === 'payment' &&
       session.metadata?.signup === 'true' &&
@@ -143,6 +249,14 @@ export default async function handler(req, res) {
         }
       } catch {
         // The money is in either way. "Check signup payment" in HQ saves the card too.
+      }
+      try {
+        await bookSignupWeeks(session, customer_id, piId);
+      } catch (err) {
+        // A failure status makes Stripe send the event again later. Nothing below
+        // runs for these sessions, and weeks already booked are skipped.
+        console.error('stripe-webhook: paid signup NOT booked in HQ:', piId, err.message);
+        return res.status(500).json({ error: 'Signup weeks not booked' });
       }
     }
 
