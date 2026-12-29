@@ -15,6 +15,7 @@ export async function GET() {
       {
         headline: {
           activeClients: 0,
+          waitingOnCard: 0,
           mrrEstimate: 0,
           collectedThisMonth: 0,
           outstandingAR: 0,

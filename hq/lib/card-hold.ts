@@ -10,3 +10,9 @@ export function isHeldForCard(c: Pick<Customer, 'flags' | 'stripe_payment_method
   if (c.stripe_payment_method_id) return false;
   return !(c.flags ?? []).some((f) => f.trim().toLowerCase() === NO_CARD_FLAG);
 }
+
+// Whether an active client counts in the books yet. Until there is a card or
+// real money, they are still a lead. A free first visit is not a payment.
+export function isSignedUp(c: Pick<Customer, 'id' | 'stripe_payment_method_id'>, paid: Set<string>): boolean {
+  return Boolean(c.stripe_payment_method_id) || paid.has(c.id);
+}

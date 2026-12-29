@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { POST } from '../app/api/jobs/generate/route';
 import { PATCH } from '../app/api/clients/[id]/route';
-import { isHeldForCard } from '../lib/card-hold';
+import { isHeldForCard, isSignedUp } from '../lib/card-hold';
 import { addDaysISO, mondayOfISO } from '../lib/signup-plan';
 import { todayISO } from '../lib/format';
 
@@ -128,4 +128,11 @@ test('new days come out in the quickest order, and his own order is left alone',
   // Out and back along one street, so 1 2 3 in either direction is the quickest.
   assert.equal(new Set(on(plus(15))).size, 3);
   assert.deepEqual(db.appointments.filter((a) => a.scheduled_at === plus(15)).map((a) => a.route_position).sort(), [1, 2, 3]);
+});
+
+test('a client counts in the reports once there is a card or a payment', () => {
+  const paid = new Set(['payer']);
+  assert.equal(isSignedUp({ id: 'new', stripe_payment_method_id: undefined }, paid), false);
+  assert.equal(isSignedUp({ id: 'payer', stripe_payment_method_id: undefined }, paid), true);
+  assert.equal(isSignedUp({ id: 'carded', stripe_payment_method_id: 'pm_1' }, paid), true);
 });

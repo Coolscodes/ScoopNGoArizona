@@ -28,6 +28,12 @@ export default async function ReportsPage() {
           tone="success"
         />
         <StatCard label="Outstanding A/R" value={money(headline.outstandingAR)} tone="warn" />
+        {headline.waitingOnCard > 0 && (
+          <p className="col-span-full text-sm text-muted">
+            {headline.waitingOnCard} more {headline.waitingOnCard === 1 ? 'client is' : 'clients are'} set up but not
+            counted until a card is saved or they pay.
+          </p>
+        )}
       </div>
 
       {/* [&>*]:min-w-0 lets each card shrink below its chart's scrollable

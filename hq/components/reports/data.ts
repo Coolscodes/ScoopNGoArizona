@@ -8,11 +8,13 @@
 
 import { supabaseServer } from '@/lib/supabase';
 import type { Customer } from '@/lib/types';
+import { isSignedUp } from '@/lib/card-hold';
 import { todayISO } from '@/lib/format';
 import { countVisitsByWeek } from '@/lib/visits';
 
 export interface HeadlineMetrics {
-  activeClients: number;
+  activeClients: number; // with a card on file or a payment made
+  waitingOnCard: number; // active, but neither yet, so left out of the MRR
   mrrEstimate: number;
   collectedThisMonth: number;
   outstandingAR: number;
@@ -207,9 +209,14 @@ export async function getReportsData(): Promise<ReportsData> {
     !invoicesAllRes.ok;
 
   // ---- Headline metrics ----
-  const activeClients = customersRes.rows.length;
+  const everPaid = new Set(
+    invoicesAllRes.rows.filter((i) => i.status === 'paid' && Number(i.amount) > 0).map((i) => i.customer_id)
+  );
+  const signedUp = customersRes.rows.filter((c) => isSignedUp(c, everPaid));
+  const activeClients = signedUp.length;
+  const waitingOnCard = customersRes.rows.length - activeClients;
 
-  const mrrEstimate = customersRes.rows.reduce((sum, c) => {
+  const mrrEstimate = signedUp.reduce((sum, c) => {
     const price = Number(c.price_per_visit) || 0;
     return sum + price * visitsPerMonth(c);
   }, 0);
@@ -354,6 +361,7 @@ export async function getReportsData(): Promise<ReportsData> {
   return {
     headline: {
       activeClients,
+      waitingOnCard,
       mrrEstimate: round2(mrrEstimate),
       collectedThisMonth: round2(collectedThisMonth),
       outstandingAR: round2(outstandingAR),
