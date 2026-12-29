@@ -13,6 +13,7 @@ import { fullName, initials, phone, money } from '@/lib/format';
 import { allDoneText, daySummary, payState, textUrl, type StopMoney } from '@/lib/route-day';
 import { NextStop } from './NextStop';
 import { OptimizeRoute } from './OptimizeRoute';
+import { TimeLeft } from './TimeLeft';
 import { shrinkPhoto } from './shrinkPhoto';
 
 export interface RouteStop extends StopMoney {
@@ -349,6 +350,7 @@ export function RouteList({
 
   return (
     <div>
+      <TimeLeft date={date} stops={stops} />
       {stops.length > 0 && (
         <dl className="grid grid-cols-3 gap-2 mb-4 text-center">
           {[
