@@ -9,6 +9,7 @@ import { supabaseServer } from '@/lib/supabase';
 import type { Customer, Dog } from '@/lib/types';
 import { describeDbError } from '@/lib/db-error';
 import { todayISO } from '@/lib/format';
+import { afterFrequencyChange } from '@/lib/frequency-change';
 import { afterArchive, afterReturn, nextVisitOnReturn } from '@/lib/archive-client';
 
 export const dynamic = 'force-dynamic';
@@ -55,7 +56,8 @@ export async function PATCH(request: Request, { params }: { params: { id: string
     const fields = pick(body);
     const today = todayISO();
     let wasActive: boolean | null = null;
-    if (fields.active !== undefined) {
+    let oldWeeks: number | null = null;
+    if (fields.active !== undefined || fields.frequency_weeks !== undefined) {
       const { data: row, error: readError } = await sb
         .from('customers')
         .select('active, next_visit_date, frequency_weeks')
@@ -64,6 +66,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
       if (readError) throw readError;
       const old = row as Pick<Customer, 'active' | 'next_visit_date' | 'frequency_weeks'>;
       wasActive = Boolean(old.active);
+      oldWeeks = old.frequency_weeks || 1;
       if (!wasActive && fields.active) {
         const next = nextVisitOnReturn(
           fields.next_visit_date ?? old.next_visit_date,
@@ -82,6 +85,10 @@ export async function PATCH(request: Request, { params }: { params: { id: string
     if (error) throw error;
     const archived =
       wasActive && fields.active === false ? await afterArchive(sb, params.id, today) : undefined;
+    const newWeeks = Number(fields.frequency_weeks);
+    if (wasActive && fields.active !== false && oldWeeks && newWeeks > 0 && newWeeks !== oldWeeks) {
+      await afterFrequencyChange(sb, params.id, oldWeeks, newWeeks, today);
+    }
     if (wasActive === false && fields.active) await afterReturn(sb, params.id, today);
     return NextResponse.json({ client: data as Customer, archived });
   } catch (err) {

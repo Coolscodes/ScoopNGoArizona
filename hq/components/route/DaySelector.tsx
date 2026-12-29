@@ -28,7 +28,7 @@ function shortLabel(iso: string, today: string): { weekday: string; day: string;
 export function DaySelector({
   today,
   selected,
-  days = 8,
+  days = 33, // yesterday, today, and the month that is booked ahead
 }: {
   today: string;
   selected: string;

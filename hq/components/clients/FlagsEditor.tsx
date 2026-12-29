@@ -2,9 +2,11 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { NO_CARD_FLAG } from '@/lib/card-hold';
 import { useToast, Input, Button, cn } from '@/components/ui';
 
 const PRESETS = [
+  NO_CARD_FLAG,
   'dog aggressive',
   'gate code changed',
   'cash customer',

@@ -7,7 +7,7 @@
 
 import { supabaseServer } from '@/lib/supabase';
 import { getBusinessSnapshot } from '@/lib/ai';
-import { fullName } from '@/lib/format';
+import { fullName, todayISO } from '@/lib/format';
 
 function daysSince(iso?: string | null): number {
   if (!iso) return 0;
@@ -78,8 +78,18 @@ export async function get_client_details(args: { client_id?: string }): Promise<
 
   const db = supabaseServer();
 
-  const [customerRes, dogsRes, logsRes, invoicesRes] = await Promise.all([
+  const [customerRes, nextRes, dogsRes, logsRes, invoicesRes] = await Promise.all([
     db.from('customers').select('*').eq('id', clientId).single(),
+    // The customer row's own next_visit_date is the first visit not booked yet,
+    // about a month out, so read the real next one.
+    db
+      .from('appointments')
+      .select('scheduled_at')
+      .eq('customer_id', clientId)
+      .eq('status', 'scheduled')
+      .gte('scheduled_at', todayISO())
+      .order('scheduled_at')
+      .limit(1),
     db.from('dogs').select('name, breed, notes').eq('customer_id', clientId),
     db
       .from('service_logs')
@@ -134,7 +144,7 @@ export async function get_client_details(args: { client_id?: string }): Promise<
       price_per_visit: customer.price_per_visit,
       active: customer.active,
       flags: customer.flags ?? [],
-      next_visit_date: customer.next_visit_date,
+      next_visit_date: nextRes.data?.[0]?.scheduled_at ?? null,
     },
     dogs: dogsRes.data ?? [],
     recentServiceLogs: logsRes.data ?? [],

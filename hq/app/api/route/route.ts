@@ -168,7 +168,17 @@ export async function PATCH(request: Request) {
         );
         for (let i = 0; i < ids.length; i++) {
           const cid = custByAppt.get(ids[i]);
-          if (cid) await sb.from('customers').update({ route_order: i + 1 }).eq('id', cid);
+          if (!cid) continue;
+          await sb.from('customers').update({ route_order: i + 1 }).eq('id', cid);
+          // Later routes are already booked, so they need the new order too.
+          if (typeof payload.date === 'string') {
+            await sb
+              .from('appointments')
+              .update({ route_position: i + 1 })
+              .eq('customer_id', cid)
+              .eq('status', 'scheduled')
+              .gt('scheduled_at', payload.date);
+          }
         }
       } catch {
         // route_order column not present yet, standing order will start working

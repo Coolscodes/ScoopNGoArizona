@@ -1,6 +1,7 @@
 // Gathers the morning email. Server-only. Each part stands alone, so one that
 // fails is left out instead of costing him the whole email.
 
+import { isHeldForCard } from './card-hold';
 import { isRealClient, withoutClients, type ClientText } from './client-texts';
 import { loadClientTexts } from './client-texts-data';
 import { phoenixDay, todaysList, type Suggestion } from './lead-followup';
@@ -71,7 +72,7 @@ export async function loadMorning(
     part<DayPlan[] | null>('week plan', null, async () => {
       if (!sunday || !config) return null;
       const monday = addDaysISO(today, 1);
-      return planWeek(config, monday, stopsByDay(monday, await booked(monday, addDaysISO(monday, 6)), clients));
+      return planWeek(config, monday, stopsByDay(monday, await booked(monday, addDaysISO(monday, 6)), clients.filter((c) => !isHeldForCard(c))));
     }),
     part<MoneyRecap | null>('money recap', null, async () => {
       const on = auto('money_recap');

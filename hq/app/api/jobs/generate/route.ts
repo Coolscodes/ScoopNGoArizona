@@ -19,6 +19,12 @@
 //   2. A healthy daily run walked the schedule into the future, one week further
 //      every day, because it kept materializing an already-future next_visit_date.
 //
+// No card, no visits
+// ==================
+// An active client without a card on file gets no visits (see lib/card-hold.ts).
+// Their date rolls forward instead, so saving a card later starts them on their
+// next regular day rather than filling in the visits that were held.
+//
 // Idempotency
 // ===========
 // 1. We never create a second appointment for the same (customer_id, scheduled_at):
@@ -32,13 +38,15 @@
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase';
 import { todayISO } from '@/lib/format';
+import { isHeldForCard } from '@/lib/card-hold';
+import { moneyAfterSkip } from '@/lib/skip-visit';
 import type { Customer } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
-// How far ahead to materialize visits. A week means the upcoming route is always
-// on the books without the schedule running away into the future.
-const HORIZON_DAYS = 7;
+// How far ahead to materialize visits. A month of routes is always on the books,
+// without the schedule running away into the future.
+const HORIZON_DAYS = 31;
 
 // Ceiling on catch-up per customer per run, so a long outage cannot insert
 // hundreds of rows in one go. The remainder is picked up by the next run.
@@ -89,6 +97,7 @@ export async function POST(request: Request) {
     const created: { customer_id: string; scheduled_at: string }[] = [];
     const skipped: { customer_id: string; scheduled_at: string; reason: string }[] = [];
     const failed: { customer_id: string; error: string }[] = [];
+    const held: { customer_id: string; next_visit_date: string }[] = [];
     let advanced = 0;
 
     // Materialize everything due on or before this date, then stop.
@@ -100,6 +109,23 @@ export async function POST(request: Request) {
       if (!visitDate) continue;
 
       try {
+        if (isHeldForCard(c)) {
+          while (visitDate <= today) {
+            // A free or prepaid week follows them to the later date.
+            await moneyAfterSkip(sb, { id: '', customer_id: c.id, scheduled_at: visitDate });
+            visitDate = addWeeks(visitDate, freq);
+          }
+          if (visitDate !== c.next_visit_date) {
+            const { error: holdErr } = await sb
+              .from('customers')
+              .update({ next_visit_date: visitDate })
+              .eq('id', c.id);
+            if (holdErr) throw holdErr;
+          }
+          held.push({ customer_id: c.id, next_visit_date: visitDate });
+          continue;
+        }
+
         // Walk forward one cycle at a time, creating every visit due through the
         // horizon. A caught-up run does nothing; a run after an outage backfills
         // the weeks that were missed, capped at MAX_CATCHUP.
@@ -166,6 +192,7 @@ export async function POST(request: Request) {
       horizon,
       created,
       skipped,
+      held,
       failed,
       advanced,
     });

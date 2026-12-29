@@ -8,19 +8,23 @@ import { DogsEditor } from '@/components/clients/DogsEditor';
 import { FlagsEditor } from '@/components/clients/FlagsEditor';
 import { UndoPaidButton } from '@/components/invoices/UndoPaidButton';
 import { supabaseServer } from '@/lib/supabase';
-import { money, phone as fmtPhone, fullName, initials, shortDate, dayMonth } from '@/lib/format';
+import { money, phone as fmtPhone, fullName, initials, shortDate, dayMonth, todayISO } from '@/lib/format';
 import type { Customer, Dog, Appointment, Invoice, Payment, ServiceLog } from '@/lib/types';
 import { isMonthlyBilled } from '@/lib/monthly-billing';
+import { isHeldForCard, NO_CARD_FLAG } from '@/lib/card-hold';
 
 export const dynamic = 'force-dynamic';
 
 async function getClient(id: string) {
   const sb = supabaseServer();
-  const [{ data: client }, { data: dogs }, { data: appts }, { data: invoices }, { data: logs }] =
+  const today = todayISO();
+  const [{ data: client }, { data: dogs }, { data: upcoming }, { data: past }, { data: invoices }, { data: logs }] =
     await Promise.all([
       sb.from('customers').select('*').eq('id', id).maybeSingle(),
       sb.from('dogs').select('*').eq('customer_id', id).order('name'),
-      sb.from('appointments').select('*').eq('customer_id', id).order('scheduled_at', { ascending: false }).limit(6),
+      // A month is booked ahead, so only the next two, or they crowd out the past.
+      sb.from('appointments').select('*').eq('customer_id', id).eq('status', 'scheduled').gte('scheduled_at', today).order('scheduled_at').limit(2),
+      sb.from('appointments').select('*').eq('customer_id', id).or(`scheduled_at.lt.${today},status.neq.scheduled`).order('scheduled_at', { ascending: false }).limit(5),
       sb
         .from('invoices')
         .select('*')
@@ -47,7 +51,7 @@ async function getClient(id: string) {
   return {
     client: (client as Customer) ?? null,
     dogs: (dogs ?? []) as Dog[],
-    appts: (appts ?? []) as Appointment[],
+    appts: [...(upcoming ?? []).reverse(), ...(past ?? [])] as Appointment[],
     invoices: invoiceRows,
     paymentByInvoice,
     logs: (logs ?? []) as ServiceLog[],
@@ -102,6 +106,13 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
         />
       </div>
 
+      {client.active && isHeldForCard(client) && (
+        <Card className="p-4 mb-4 text-sm">
+          <b>Off the route until a card is saved.</b> No new visits get booked. If they pay another way, add the
+          flag &ldquo;{NO_CARD_FLAG}&rdquo; below.
+        </Card>
+      )}
+
       {client.stripe_customer_id && (!client.start_date || !invoices.some((i) => i.status === 'paid')) && (
         <WebsitePurchaseCard customerId={client.id} />
       )}
@@ -144,7 +155,7 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
 
       <div className="grid gap-4 md:grid-cols-2 mt-4">
         <Card className="p-5">
-          <div className="font-heading font-bold mb-3">Recent visits</div>
+          <div className="font-heading font-bold mb-3">Next and recent visits</div>
           {appts.length === 0 ? (
             <p className="text-sm text-muted">No visits yet.</p>
           ) : (

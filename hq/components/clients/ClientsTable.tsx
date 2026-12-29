@@ -6,6 +6,7 @@ import { Table, Th, Td, StatusPill, Avatar, Input, EmptyState } from '@/componen
 import { ClientForm } from './ClientForm';
 import { CardLinkButton } from './CardLinkButton';
 import { money, phone as fmtPhone, fullName, initials } from '@/lib/format';
+import { isHeldForCard } from '@/lib/card-hold';
 import type { Customer } from '@/lib/types';
 
 export function ClientsTable({
@@ -85,7 +86,7 @@ export function ClientsTable({
                     {c.stripe_payment_method_id ? (
                       <span className="text-brand">Card on file</span>
                     ) : (
-                      <span className="text-muted">No card</span>
+                      <span className="text-muted">{c.active && isHeldForCard(c) ? 'No card, off the route' : 'No card'}</span>
                     )}
                     <CardLinkButton client={c} />
                   </span>

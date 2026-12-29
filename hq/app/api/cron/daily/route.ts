@@ -26,6 +26,7 @@ import { POST as autoInvoice } from '@/app/api/auto-invoice/route';
 import { POST as runAutomations } from '@/app/api/automations/run/route';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 function authorized(request: Request): boolean {
   const secret = process.env.CRON_SECRET;
