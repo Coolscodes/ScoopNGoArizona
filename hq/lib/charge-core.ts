@@ -208,11 +208,21 @@ async function recordFailedChargeInvoice(
   try {
     const { data } = await sb
       .from('invoices')
-      .select('id')
+      .select('id, status, notes')
       .eq('customer_id', c.id)
       .eq('period_start', week.periodStart)
       .limit(1);
-    if ((data ?? []).length > 0) return;
+    const existing = ((data ?? []) as Pick<Invoice, 'id' | 'status' | 'notes'>[])[0];
+    if (existing) {
+      // Already on the books. Note the decline so HQ can draft the client a text.
+      if (['sent', 'overdue'].includes(existing.status) && !existing.notes?.includes('card charge failed')) {
+        await sb
+          .from('invoices')
+          .update({ notes: `${existing.notes ?? `Week of ${week.weekLabel}`}, card charge failed: ${reason}` })
+          .eq('id', existing.id);
+      }
+      return;
+    }
     await sb.from('invoices').insert({
       customer_id: c.id,
       amount,

@@ -2,7 +2,7 @@ import './env';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { alertHtml } from '../lib/lead-alert';
-import { digestHtml, digestText } from '../lib/lead-digest';
+import { morningHtml, morningText, type Morning } from '../lib/morning-email';
 import {
   afterLater,
   afterReplied,
@@ -171,9 +171,14 @@ test('a bad number falls back to email, and nothing at all is left out', () => {
 });
 
 test('emails escape what strangers typed', () => {
-  const list = todaysList([lead({ first_name: '<b>x</b>' })], TODAY);
-  assert.doesNotMatch(digestHtml(list, TODAY, 'https://hq.test'), /<b>/);
-  assert.match(digestText(list, TODAY, 'https://hq.test'), /https:\/\/hq\.test\/leads/);
+  const leads = todaysList([lead({ first_name: '<b>x</b>' })], TODAY);
+  const m: Morning = {
+    today: TODAY, hqUrl: 'https://hq.test', route: { stops: 0, value: 0 },
+    plan: null, clients: [], leads, recap: null, week: null,
+  };
+  assert.equal(leads.length, 1);
+  assert.doesNotMatch(morningHtml(m), /<b>/);
+  assert.match(morningText(m), /https:\/\/hq\.test\/leads/);
   const html = alertHtml({
     createdAt: daysAgo(0), first: 'Sam', last: '', email: '', phone: '4802214310', zip: '85143',
     city: 'San Tan Valley', dogs: '3 dogs', frequency: 'weekly', suspectPhone: false,

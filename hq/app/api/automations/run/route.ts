@@ -7,9 +7,9 @@
 //   -> 401 if the secret is missing/wrong (fails CLOSED when CRON_SECRET is unset).
 //
 // What it does (each gated by its automations toggle being enabled):
-//   • review_request, when a customer has reached 4 completed visits, send a one-time
-//                       review-request text. Idempotent: skipped if a 'review_request'
-//                       notification already exists for that customer.
+//   • the morning email, to Jett only: his day, and the drafted texts for him to
+//                       send. Review requests used to be texted from here. They are
+//                       drafts now (lib/client-texts.ts) and nothing sends them.
 //   • on_my_way, used here as the umbrella toggle for proactive client texts:
 //                       send a next-day appointment reminder for tomorrow's scheduled
 //                       stops. Idempotent: skipped if a 'reminder' notification already
@@ -20,7 +20,7 @@
 // would-be send is logged as status='skipped' and reported, without crashing.
 //
 // Idempotency relies on the `notifications` table: we record each send keyed by
-// customer_id (review) or appointment_id (reminder), and check for an existing row
+// appointment_id, and check for an existing row
 // before sending. Re-running the endpoint is safe.
 
 import { NextResponse } from 'next/server';
@@ -28,14 +28,11 @@ import { supabaseServer } from '@/lib/supabase';
 import { todayISO } from '@/lib/format';
 import { sendSms, isTwilioConfigured } from '@/lib/twilio';
 import { sendEmail } from '@/lib/resend';
-import { digestHtml, digestSubject, digestText } from '@/lib/lead-digest';
-import { todaysList } from '@/lib/lead-followup';
-import type { Appointment, Automation, Customer, Lead } from '@/lib/types';
+import { loadMorning } from '@/lib/morning-data';
+import { morningHtml, morningSubject, morningText } from '@/lib/morning-email';
+import type { Appointment, Automation, Customer } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
-
-const REVIEW_VISIT_THRESHOLD = 4;
-const REVIEW_URL = process.env.NEXT_PUBLIC_REVIEW_URL || 'our Google page';
 
 const DEFAULT_ALERT_EMAIL = 'jettbrown44@gmail.com'; // same as the new lead alert
 const HQ_URL = 'https://hq.scoopngoarizona.com';
@@ -125,17 +122,7 @@ export async function POST(request: Request) {
 
     const results = {
       twilio_configured: twilioConfigured,
-      lead_followup: {
-        enabled: isEnabled(autos, 'lead_followup'),
-        listed: 0,
-        emailed: false,
-      },
-      review_request: {
-        enabled: isEnabled(autos, 'review_request'),
-        sent: 0,
-        skipped: 0,
-        failed: 0,
-      },
+      morning: { emailed: false, clients: 0, leads: 0, left_out: [] as string[] },
       reminders: {
         enabled: isEnabled(autos, 'on_my_way'),
         date: addDaysISO(today, 1),
@@ -146,88 +133,32 @@ export async function POST(request: Request) {
       },
     };
 
-    // ---- Lead follow-up: email Jett today's list of leads to text ----
-    // Nothing here contacts a lead. A problem with it must not stop the texts
-    // to clients below.
-    if (results.lead_followup.enabled) {
-      try {
-        const { data: leads, error: lErr } = await sb
-          .from('leads')
-          .select('*')
-          .in('status', ['new', 'contacted']);
-        if (lErr) throw lErr;
-        const list = todaysList((leads ?? []) as Lead[], today);
-        results.lead_followup.listed = list.length;
-        if (list.length > 0) {
-          results.lead_followup.emailed = await sendEmail({
-            to: [process.env.LEAD_ALERT_EMAIL || DEFAULT_ALERT_EMAIL],
-            subject: digestSubject(list),
-            text: digestText(list, today, HQ_URL),
-            html: digestHtml(list, today, HQ_URL),
-          });
-          if (!results.lead_followup.emailed) console.error('lead_followup: email not sent');
-        }
-      } catch (err) {
-        console.error('lead_followup failed', (err as { message?: string })?.message ?? err);
+    // ---- The morning email, to Jett only ----
+    // Nothing here contacts a lead or a client. A problem with it must not stop
+    // the reminders below.
+    try {
+      const { morning, failed, activeIds } = await loadMorning(sb, today, HQ_URL);
+      results.morning.clients = morning.clients.length;
+      results.morning.leads = morning.leads.length;
+      results.morning.left_out = failed;
+      const worthIt =
+        morning.route.stops || morning.plan || morning.clients.length || morning.leads.length || morning.recap;
+      if (worthIt) {
+        results.morning.emailed = await sendEmail({
+          to: [process.env.LEAD_ALERT_EMAIL || DEFAULT_ALERT_EMAIL],
+          subject: morningSubject(morning),
+          text: morningText(morning),
+          html: morningHtml(morning),
+        });
+        if (!results.morning.emailed) console.error('morning email not sent');
       }
-    }
-
-    // ---- Review requests: customers who have hit the completed-visit threshold ----
-    if (results.review_request.enabled) {
-      // Completed appointments tell us how many visits each customer has had.
-      const { data: completed, error: cErr } = await sb
-        .from('appointments')
-        .select('customer_id')
-        .eq('status', 'completed');
-      if (cErr) throw cErr;
-
-      const counts = new Map<string, number>();
-      for (const a of (completed ?? []) as Pick<Appointment, 'customer_id'>[]) {
-        counts.set(a.customer_id, (counts.get(a.customer_id) ?? 0) + 1);
+      // Remember who was active, so next Sunday can say who left.
+      if (morning.recap && results.morning.emailed) {
+        const config = { ...(autos.get('money_recap')?.config ?? {}), active_ids: activeIds };
+        await sb.from('automations').update({ config }).eq('key', 'money_recap');
       }
-      const eligibleIds = Array.from(counts.entries())
-        .filter(([, n]) => n >= REVIEW_VISIT_THRESHOLD)
-        .map(([id]) => id);
-
-      if (eligibleIds.length > 0) {
-        // Who has already been asked? (one review request per customer, ever)
-        const { data: already, error: aErr } = await sb
-          .from('notifications')
-          .select('customer_id')
-          .eq('type', 'review_request')
-          .in('customer_id', eligibleIds);
-        if (aErr) throw aErr;
-        const asked = new Set(
-          ((already ?? []) as { customer_id: string }[]).map((r) => r.customer_id)
-        );
-
-        const toAsk = eligibleIds.filter((id) => !asked.has(id));
-        if (toAsk.length > 0) {
-          const { data: custs, error: custErr } = await sb
-            .from('customers')
-            .select('id, first_name, phone, active')
-            .in('id', toAsk);
-          if (custErr) throw custErr;
-
-          for (const c of (custs ?? []) as Pick<
-            Customer,
-            'id' | 'first_name' | 'phone' | 'active'
-          >[]) {
-            if (c.active === false) continue;
-            const name = c.first_name ? ` ${c.first_name}` : '';
-            const body = `Hi${name}, thanks for being a Scoop N Go client! If you've been happy with our service, would you mind leaving us a quick review? ${REVIEW_URL}`;
-            const outcome = await sendAndLog(sb, {
-              to: c.phone,
-              body,
-              customer_id: c.id,
-              type: 'review_request',
-            });
-            if (outcome === 'sent') results.review_request.sent++;
-            else if (outcome === 'failed') results.review_request.failed++;
-            else results.review_request.skipped++; // 'skipped' (no twilio) or 'no_phone'
-          }
-        }
-      }
+    } catch (err) {
+      console.error('morning email failed', (err as { message?: string })?.message ?? err);
     }
 
     // ---- Appointment reminders for tomorrow's scheduled stops ----

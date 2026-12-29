@@ -100,7 +100,7 @@ export function AccountView({ data, token }: { data: PortalData; token: string }
               <span className="text-xs text-muted block mb-1">
                 {customer.has_card_on_file ? 'Card on file' : 'No card on file'}
               </span>
-              <UpdateCardButton hasCard={customer.has_card_on_file} />
+              <UpdateCardButton customerId={data.customer.id} hasCard={customer.has_card_on_file} />
             </div>
           </div>
 

@@ -10,7 +10,7 @@ import { Button, useToast } from '@/components/ui';
 // Workstream 6 isn't necessarily merged when this ships, so we degrade gracefully:
 // any non-OK / unexpected response just shows a friendly toast instead of breaking
 // the page.
-export function UpdateCardButton({ hasCard }: { hasCard: boolean }) {
+export function UpdateCardButton({ customerId, hasCard }: { customerId: string; hasCard: boolean }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
 
@@ -30,7 +30,7 @@ export function UpdateCardButton({ hasCard }: { hasCard: boolean }) {
       const res = await fetch('/api/stripe/setup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ portal_token: token }),
+        body: JSON.stringify({ customer_id: customerId, token }),
       });
       if (!res.ok) {
         toast('Card updates are not available yet. Please check back soon.', 'error');

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Card, CardBody, useToast, cn } from '@/components/ui';
+import { Button, Card, CardBody, useToast, cn } from '@/components/ui';
 import type { Automation } from '@/lib/types';
 
 // Short, human descriptions for each known automation key. Falls back to the
@@ -14,11 +14,21 @@ const DESCRIPTIONS: Record<string, string> = {
   weekly_charge:
     'Automatically charge cards on file each week for completed visits (billing engine).',
   review_request:
-    'Ask happy clients for a review after their 4th completed visit.',
+    'Draft a text asking for a Google review after a client\'s 4th visit. You send it.',
   failed_payment:
     'Alert you (and optionally the client) when a card charge fails.',
   lead_followup:
-    'Email you each morning with the leads to text that day and the exact message for each. You send them from your own phone.',
+    'Put the leads to text, and the exact message for each, in your morning email. You send them from your own phone.',
+  card_failed:
+    'Draft a text with a link to update the card when a charge fails, every few days until it is paid. You send it.',
+  winback:
+    'Draft a check in for past clients 30 days after their last visit, and once more a month later. You send it.',
+  referral:
+    'Draft a referral ask after a client\'s first 60 days. They both get a free visit. You send it.',
+  money_recap:
+    'Add your week to the Sunday email: collected, owed, new and lost clients, and ad cost per client.',
+  week_plan:
+    'Put your Uber shifts and route in the morning email, and the whole week ahead on Sundays.',
 };
 
 // Rows the daily cron writes for its own bookkeeping. They are state, not
@@ -33,9 +43,19 @@ const GROUPS: { title: string; hint: string; keys: string[] }[] = [
     keys: ['lead_followup'],
   },
   {
+    title: 'Texts you send',
+    hint: 'HQ drafts these on the Today page. Nothing goes out until you press send in Messages.',
+    keys: ['card_failed', 'review_request', 'winback', 'referral'],
+  },
+  {
+    title: 'Morning email',
+    hint: 'One email to you each morning.',
+    keys: ['money_recap', 'week_plan'],
+  },
+  {
     title: 'Client messaging',
     hint: 'Texts sent to clients around their visits.',
-    keys: ['on_my_way', 'visit_complete', 'review_request'],
+    keys: ['on_my_way', 'visit_complete'],
   },
   {
     title: 'Billing',
@@ -43,6 +63,56 @@ const GROUPS: { title: string; hint: string; keys: string[] }[] = [
     keys: ['weekly_charge', 'failed_payment'],
   },
 ];
+
+// Two automations need one thing from him before they can do their job.
+const SETTINGS: Record<string, { field: string; label: string; type: 'url' | 'number'; placeholder: string }> = {
+  review_request: { field: 'url', label: 'Google review link', type: 'url', placeholder: 'https://g.page/r/…' },
+  money_recap: { field: 'ad_per_day', label: 'Ad spend per day, in dollars', type: 'number', placeholder: '40' },
+};
+
+function Setting({ item }: { item: Automation }) {
+  const toast = useToast();
+  const s = SETTINGS[item.key];
+  const [value, setValue] = useState(String(item.config?.[s.field] ?? ''));
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setBusy(true);
+    try {
+      const res = await fetch('/api/automations', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: item.key, setting: value.trim() }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data.error);
+      toast(`${s.label} saved`);
+    } catch (err) {
+      toast((err as Error).message || 'Could not save that', 'error');
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="flex items-end gap-2 mt-3">
+      <label className="text-sm text-muted min-w-0 flex-1">
+        {s.label}
+        <input
+          type={s.type}
+          inputMode={s.type === 'number' ? 'decimal' : 'url'}
+          min={0}
+          value={value}
+          placeholder={s.placeholder}
+          onChange={(e) => setValue(e.target.value)}
+          className="block mt-1 w-full px-3 py-2 border-2 border-line rounded-lg text-base text-ink bg-white outline-none focus:border-brand"
+        />
+      </label>
+      <Button variant="primary" disabled={busy} onClick={save}>
+        Save
+      </Button>
+    </div>
+  );
+}
 
 function Toggle({
   checked,
@@ -122,11 +192,12 @@ export function AutomationsList({ initial }: { initial: Automation[] }) {
         key={item.key}
         className="flex items-start justify-between gap-4 py-4 first:pt-0 last:pb-0 border-b border-line last:border-b-0"
       >
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="font-heading font-bold text-ink">{item.label}</div>
           <p className="text-sm text-muted mt-0.5">
             {DESCRIPTIONS[item.key] ?? 'Automation toggle.'}
           </p>
+          {SETTINGS[item.key] && <Setting item={item} />}
         </div>
         <Toggle
           checked={item.enabled}

@@ -5,6 +5,9 @@ import { getDashboardData } from '@/components/dashboard/data';
 import { NeedsAttention } from '@/components/dashboard/NeedsAttention';
 import { UnclosedVisits } from '@/components/dashboard/UnclosedVisits';
 import { MoneyCheck, MoneyCheckLoading } from '@/components/dashboard/MoneyCheck';
+import { ClientTexts } from '@/components/dashboard/ClientTexts';
+import { loadClientTexts } from '@/lib/client-texts-data';
+import { supabaseServer } from '@/lib/supabase';
 import { TodaysRoute } from '@/components/dashboard/TodaysRoute';
 
 // Always read fresh, this is the live "Today" overview.
@@ -44,6 +47,11 @@ function CronHealth({
   );
 }
 
+async function ClientsToText() {
+  const items = await loadClientTexts(supabaseServer(), todayISO()).catch(() => []);
+  return <ClientTexts items={items} />;
+}
+
 export default async function DashboardPage() {
   const { metrics, needsAttention, unclosedVisits, cronLastRunAt, cronFailedSteps, route } =
     await getDashboardData();
@@ -69,6 +77,10 @@ export default async function DashboardPage() {
       <UnclosedVisits items={unclosedVisits} />
       <Suspense fallback={<MoneyCheckLoading />}>
         <MoneyCheck />
+      </Suspense>
+
+      <Suspense fallback={null}>
+        <ClientsToText />
       </Suspense>
 
       <h2 className="font-heading text-[0.8rem] font-bold text-muted uppercase tracking-wider mb-2">

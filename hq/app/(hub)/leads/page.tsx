@@ -1,8 +1,9 @@
 import { PageHeader } from '@/components/ui';
 import { FollowupToday } from '@/components/leads/FollowupToday';
 import { LeadsInbox } from '@/components/leads/LeadsInbox';
+import { withoutClients } from '@/lib/client-texts';
 import { supabaseServer } from '@/lib/supabase';
-import type { Lead } from '@/lib/types';
+import type { Customer, Lead } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,8 +19,17 @@ async function getLeads(): Promise<Lead[]> {
   }
 }
 
+async function getClients(): Promise<Pick<Customer, 'phone' | 'active' | 'stripe_payment_method_id'>[]> {
+  try {
+    const { data } = await supabaseServer().from('customers').select('phone, active, stripe_payment_method_id');
+    return data ?? [];
+  } catch {
+    return [];
+  }
+}
+
 export default async function LeadsPage() {
-  const leads = await getLeads();
+  const [leads, clients] = await Promise.all([getLeads(), getClients()]);
   const newCount = leads.filter((l) => l.status === 'new').length;
   return (
     <div>
@@ -27,7 +37,7 @@ export default async function LeadsPage() {
         title="Requests"
         subtitle={`${newCount} new · ${leads.length} total`}
       />
-      <FollowupToday leads={leads} />
+      <FollowupToday leads={withoutClients(leads, clients)} />
       <LeadsInbox leads={leads} />
     </div>
   );
