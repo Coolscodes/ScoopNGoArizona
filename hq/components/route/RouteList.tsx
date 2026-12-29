@@ -14,6 +14,7 @@ import { allDoneText, daySummary, payState, textUrl, type StopMoney } from '@/li
 import { NextStop } from './NextStop';
 import { OptimizeRoute } from './OptimizeRoute';
 import { TimeLeft } from './TimeLeft';
+import { DayStats } from './DayStats';
 import { shrinkPhoto } from './shrinkPhoto';
 
 export interface RouteStop extends StopMoney {
@@ -111,6 +112,12 @@ export function RouteList({
   const [chargeBusy, setChargeBusy] = useState(false);
   // Stops finished as "no charge" here, so we never turn around and offer to charge them.
   const [paidElsewhere, setPaidElsewhere] = useState<string[]>([]);
+  const [jumpedId, setJumpedId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!jumpedId) return;
+    const timer = setTimeout(() => setJumpedId(null), 2500);
+    return () => clearTimeout(timer);
+  }, [jumpedId]);
   // The order before Optimize, for its Undo button.
   const [beforeOptimize, setBeforeOptimize] = useState<string[] | null>(null);
 
@@ -283,7 +290,7 @@ export function RouteList({
       const r = data?.results?.[0];
       if (!res.ok || !r) throw new Error(data?.error);
       if (r.status === 'charged') {
-        const paid = { status: 'paid', amount: r.amount ?? amount };
+        const paid = { status: 'paid', amount: r.amount ?? amount, method: 'card' };
         setStops((prev) => prev.map((s) => (s.customer_id === stop.customer_id ? { ...s, invoice: paid } : s)));
         toast(`Charged ${money(paid.amount)}`);
       } else {
@@ -336,6 +343,13 @@ export function RouteList({
   const doneTextUrl = textUrl(justDone?.customer?.phone, allDoneText(justDone?.customer?.first_name));
   const chargingPay = charging && payState(charging);
 
+  // Bring a stop into view and outline it for a moment.
+  function jumpTo(id: string) {
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById(`stop-${id}`)?.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+    setJumpedId(id);
+  }
+
   function chargeButton(stop: RouteStop) {
     const pay = payState(stop);
     if (stop.status !== 'completed') return null;
@@ -352,18 +366,7 @@ export function RouteList({
     <div>
       <TimeLeft date={date} stops={stops} />
       {stops.length > 0 && (
-        <dl className="grid grid-cols-3 gap-2 mb-4 text-center">
-          {[
-            ['Stops left', `${day.left} of ${day.total}`],
-            ['Earned', `${money(day.earned)}`],
-            ['Collected', `${money(day.collected)}`],
-          ].map(([label, value]) => (
-            <div key={label} className="bg-white border border-line rounded-card py-2.5 px-1">
-              <dt className="text-xs text-muted">{label}</dt>
-              <dd className="font-heading font-black text-ink text-lg">{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <DayStats stops={stops} chargeButton={chargeButton} paidElsewhere={paidElsewhere} onJump={jumpTo} />
       )}
 
       {justDone && (
@@ -482,12 +485,14 @@ export function RouteList({
                     <Draggable key={stop.id} draggableId={stop.id} index={index} disableInteractiveElementBlocking>
                       {(dp, snapshot) => (
                         <li
+                          id={`stop-${stop.id}`}
                           ref={dp.innerRef}
                           {...dp.draggableProps}
                           className={cn(
                             'bg-white rounded-card border border-line flex items-center gap-3 p-3 transition-shadow flex-wrap',
                             snapshot.isDragging && 'shadow-lg border-brand',
-                            dimmed && 'opacity-70'
+                            dimmed && 'opacity-70',
+                            jumpedId === stop.id && 'border-brand ring-2 ring-brand opacity-100'
                           )}
                         >
                           <button

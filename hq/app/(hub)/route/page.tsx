@@ -31,7 +31,7 @@ async function loadStops(date: string): Promise<RouteStop[]> {
     const customerIds = Array.from(new Set(appointments.map((a) => a.customer_id)));
     const customerMap = new Map<string, Customer>();
     const dogCounts = new Map<string, number>();
-    const invoices = new Map<string, { status: string; amount: number }>();
+    const invoices = new Map<string, { status: string; amount: number; method?: string | null }>();
 
     if (customerIds.length > 0) {
       const [{ data: custs }, { data: dogs }, { data: invs }] = await Promise.all([
@@ -40,13 +40,19 @@ async function loadStops(date: string): Promise<RouteStop[]> {
         // Money for the week this route falls in, so a stop shows if it is paid.
         sb
           .from('invoices')
-          .select('customer_id, status, amount')
+          .select('id, customer_id, status, amount')
           .in('customer_id', customerIds)
           .eq('period_start', weekOfDate(date).periodStart),
       ]);
-      for (const i of (invs ?? []) as Pick<Invoice, 'customer_id' | 'status' | 'amount'>[]) {
+      const bills = (invs ?? []) as Pick<Invoice, 'id' | 'customer_id' | 'status' | 'amount'>[];
+      // How each one was paid. Only a label, so the page does without it if this fails.
+      const { data: pays } = bills.length
+        ? await sb.from('payments').select('invoice_id, method').in('invoice_id', bills.map((i) => i.id))
+        : { data: [] };
+      const method = new Map(((pays ?? []) as { invoice_id: string; method: string | null }[]).map((p) => [p.invoice_id, p.method]));
+      for (const i of bills) {
         if (invoices.get(i.customer_id)?.status === 'paid') continue;
-        invoices.set(i.customer_id, { status: i.status, amount: Number(i.amount) || 0 });
+        invoices.set(i.customer_id, { status: i.status, amount: Number(i.amount) || 0, method: method.get(i.id) ?? null });
       }
       for (const c of (custs ?? []) as Customer[]) customerMap.set(c.id, c);
       for (const d of (dogs ?? []) as { customer_id: string }[]) {

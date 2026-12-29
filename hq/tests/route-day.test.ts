@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { countVisitsByWeek, serviceDay } from '../lib/visits';
 import { weekOfDate } from '../lib/charge-core';
-import { allDoneText, callUrl, daySummary, navigateUrl, onMyWayText, payState, textUrl } from '../lib/route-day';
+import { allDoneText, callUrl, daySummary, methodLabel, navigateUrl, onMyWayText, payGroups, payState, textUrl } from '../lib/route-day';
 
 const stop = { status: 'scheduled', price: 20, invoice: null, has_card: true, bills_monthly: false };
 
@@ -54,6 +54,23 @@ test('the day summary leaves out skipped stops', () => {
     { ...stop, status: 'skipped' },
   ]);
   assert.deepEqual(s, { left: 1, done: 3, total: 4, earned: 65, dayValue: 85, collected: 25, toCollect: 20 });
+});
+
+test('everyone on the day lands in one pay group, and the paid ones add up to collected', () => {
+  const day = [
+    { ...stop, id: 'card', status: 'completed', invoice: { status: 'paid', amount: 25, method: 'card' } },
+    { ...stop, id: 'prepaid', invoice: { status: 'paid', amount: 20 } },
+    { ...stop, id: 'free', invoice: { status: 'paid', amount: 0 } },
+    { ...stop, id: 'owes', status: 'completed', invoice: { status: 'sent', amount: 20 } },
+    { ...stop, id: 'waiting', has_card: false },
+    { ...stop, id: 'monthly', status: 'completed', bills_monthly: true },
+    { ...stop, id: 'skipped', status: 'skipped' },
+  ];
+  const g = payGroups(day);
+  const ids = Object.fromEntries(Object.entries(g).map(([k, v]) => [k, v.map((s) => s.id)]));
+  assert.deepEqual(ids, { paid: ['card', 'prepaid'], owes: ['owes'], waiting: ['waiting'], covered: ['free', 'monthly'] });
+  assert.equal(g.paid.reduce((t, s) => t + s.invoice!.amount, 0), daySummary(day).collected);
+  assert.deepEqual([methodLabel('applepay'), methodLabel(null)], ['Apple Pay', 'Paid']);
 });
 
 test('links are built from messy phone numbers and addresses', () => {

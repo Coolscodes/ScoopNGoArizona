@@ -5,7 +5,7 @@ import { fullAddress } from './route-optimize';
 
 export interface StopMoney {
   price: number; // standing price per visit
-  invoice: { status: string; amount: number } | null; // for the week of this visit
+  invoice: { status: string; amount: number; method?: string | null } | null; // for the week of this visit
   has_card: boolean;
   bills_monthly: boolean;
 }
@@ -49,6 +49,26 @@ export function daySummary(stops: (StopMoney & { status: string })[]): DaySummar
     collected: sum(live.filter((s) => s.invoice?.status === 'paid')),
     toCollect: sum(done.filter((s) => s.invoice?.status !== 'paid' && !s.bills_monthly)),
   };
+}
+
+// Who has paid and who has not, for one day. Skipped stops are left out.
+export function payGroups<T extends StopMoney & { status: string }>(stops: T[]) {
+  const out = { paid: [] as T[], owes: [] as T[], waiting: [] as T[], covered: [] as T[] };
+  for (const s of stops) {
+    if (s.status !== 'scheduled' && s.status !== 'completed') continue;
+    const pay = payState(s);
+    if (pay.kind === 'paid') (pay.amount > 0 ? out.paid : out.covered).push(s);
+    else if (pay.kind === 'monthly') out.covered.push(s);
+    else (s.status === 'completed' ? out.owes : out.waiting).push(s);
+  }
+  return out;
+}
+
+const METHODS: Record<string, string> = {
+  card: 'Card', cash: 'Cash', venmo: 'Venmo', zelle: 'Zelle', check: 'Check', applepay: 'Apple Pay',
+};
+export function methodLabel(method?: string | null): string {
+  return (method && METHODS[method]) || 'Paid';
 }
 
 // Driving directions in Apple Maps, from wherever he is now.
