@@ -52,7 +52,20 @@ test('the recap adds up', () => {
   assert.deepEqual(r.owed, [{ name: 'Ann', amount: 40 }]);
   assert.deepEqual(r.newClients, ['Bo (no card yet)']);
   assert.deepEqual(r.lost, ['Cy']);
+  assert.equal(r.adClients, 0);
+  assert.equal(r.costPerClient, null);
+});
+
+test('an ad client counts toward cost once a card is on file', () => {
+  const clients = [
+    ...base.clients.map((c) => (c.id === 'b' ? { ...c, stripe_payment_method_id: 'pm_1' } : c)),
+    { id: 'l', first_name: 'Lin', phone: '4804665905', active: true, created: '2026-12-29' },
+  ];
+  const leads = [...base.leads, { phone: '+14804665905', notes: 'Lead source: Meta Lead Ads / x', day: '2026-12-28' }];
+  const r = moneyRecap({ ...base, clients, leads, adPerDay: 40 });
+  assert.equal(r.adClients, 1);
   assert.equal(r.costPerClient, 280);
+  assert.deepEqual(r.newClients, ['Bo', 'Lin (no card yet)']);
 });
 
 test('the recap does not guess what it does not know', () => {

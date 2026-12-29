@@ -57,7 +57,8 @@ export function moneyRecap(i: RecapInput): MoneyRecap {
   const adPhones = new Set(
     i.leads.filter((l) => /Meta Lead Ads/i.test(l.notes ?? '')).map((l) => digits(l.phone)).filter((p) => p.length === 10)
   );
-  const adClients = fresh.filter((c) => adPhones.has(digits(c.phone))).length;
+  // No card yet means still a lead, so it must not make the ads look cheaper.
+  const adClients = fresh.filter((c) => c.stripe_payment_method_id && adPhones.has(digits(c.phone))).length;
   const adSpend = i.adPerDay ? i.adPerDay * 7 : null;
 
   return {

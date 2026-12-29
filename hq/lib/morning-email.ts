@@ -73,7 +73,7 @@ export function morningSections(m: Morning): Section[] {
         `New leads: ${r.newLeads}`,
         r.adSpend === null
           ? 'Ad cost per client: set your daily ad spend on the Automations page'
-          : `Ads: about ${usd(r.adSpend)}, ${count(r.adClients, 'client')} from ads${r.costPerClient ? `, about ${usd(Math.round(r.costPerClient))} each` : ''}`,
+          : `Ads: about ${usd(r.adSpend)}, ${count(r.adClients, 'new client')} with a card from ads${r.costPerClient ? `, about ${usd(Math.round(r.costPerClient))} each` : ''}`,
       ],
     });
   }
