@@ -151,7 +151,7 @@ export function OptimizeRoute({
                 </li>
               ))}
             </ol>
-            <p className="text-sm text-muted">Ends at home. Times are estimates, without live traffic.</p>
+            <p className="text-sm text-muted">Ends at home. Times are estimates, without live traffic. &ldquo;Done by&rdquo; flags are kept, counting on a 9am start.</p>
             {plan.unplaced.length > 0 && (
               <p className="text-sm mt-2 text-warn">
                 Left at the end because the address could not be found: {plan.unplaced.join(', ')}.

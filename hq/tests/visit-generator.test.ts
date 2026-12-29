@@ -23,6 +23,7 @@ function matches(r: Row, key: string, expr: string): boolean {
   if (op === 'eq') return mine === v;
   if (op === 'neq') return mine !== v;
   if (op === 'gte') return mine >= v;
+  if (op === 'in') return v.slice(1, -1).split(',').map((x) => x.replace(/"/g, '')).includes(mine);
   throw new Error(`test database: no ${op}`);
 }
 
@@ -102,4 +103,29 @@ test('changing how often rebuilds the booked month and keeps extra visits', asyn
   assert.equal((await patch(1)).status, 200);
   await run();
   assert.deepEqual(days(), [1, 4, 8, 15, 22, 29].map(plus));
+});
+
+test('new days come out in the quickest order, and his own order is left alone', async () => {
+  const house = (n: number) => ({ address: `${n} Test St`, city: 'Mesa' });
+  const line = (n: number): [number, number] => [33.3 + n * 0.01, -111.8];
+  const ids = [3, 1, 2];
+  db = {
+    customers: ids.map((n) => client({ id: `c${n}`, frequency_weeks: 2, ...house(n) })),
+    appointments: [],
+    invoices: [],
+    automations: [
+      { key: 'route_home', config: { address: 'home' } },
+      { key: 'route_places', config: { home: line(0), ...Object.fromEntries(ids.map((n) => [`${n} Test St, Mesa, AZ`, line(n)])) } },
+      { key: 'route_hand_ordered', config: { days: [plus(1)] } },
+    ],
+  };
+  db.appointments.push(...['c2', 'c3'].map((c, i) => ({ id: `h${i}`, customer_id: c, scheduled_at: plus(1), status: 'scheduled', route_position: i + 1 })));
+  const r = await run();
+  assert.equal(r.optimizeError, undefined);
+  assert.deepEqual(r.optimized.sort(), [1, 15, 29].map(plus));
+  const on = (d: string) => db.appointments.filter((a) => a.scheduled_at === d).sort((a, b) => a.route_position - b.route_position).map((a) => a.customer_id);
+  assert.deepEqual(on(plus(1)).filter((c) => c !== 'c1'), ['c2', 'c3']);
+  // Out and back along one street, so 1 2 3 in either direction is the quickest.
+  assert.equal(new Set(on(plus(15))).size, 3);
+  assert.deepEqual(db.appointments.filter((a) => a.scheduled_at === plus(15)).map((a) => a.route_position).sort(), [1, 2, 3]);
 });

@@ -129,25 +129,6 @@ export function RouteList({
     if (!savingRef.current) setStops(initialStops);
   }, [initialStops]);
 
-  // Dragging normally saves the client's usual order too. Once a day has been
-  // optimized, its order is a one off, so later drags stay on that day.
-  const oneOffKey = `route-optimized-${date}`;
-  function isOneOff(): boolean {
-    try {
-      return localStorage.getItem(oneOffKey) === '1';
-    } catch {
-      return beforeOptimize !== null;
-    }
-  }
-  function setOneOff(on: boolean) {
-    try {
-      if (on) localStorage.setItem(oneOffKey, '1');
-      else localStorage.removeItem(oneOffKey);
-    } catch {
-      // Private browsing. The undo state above still covers this visit.
-    }
-  }
-
   // Put the unfinished stops in the given order. Finished and skipped stops keep
   // their places ahead of them. This day only.
   async function applyOrder(ids: string[], undo: boolean): Promise<boolean> {
@@ -161,12 +142,11 @@ export function RouteList({
       const res = await fetch('/api/route', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'reorder', date, order: next.map((s) => s.id), standing: false }),
+        body: JSON.stringify({ action: 'reorder', date, order: next.map((s) => s.id) }),
       });
       if (!res.ok || res.redirected) throw new Error('reorder failed');
       setStops(next);
       setBeforeOptimize(undo ? null : before);
-      setOneOff(!undo);
       toast(undo ? 'Back to your order' : 'Route optimized');
       return true;
     } catch {
@@ -187,11 +167,10 @@ export function RouteList({
           action: 'reorder',
           date,
           order: ordered.map((s) => s.id),
-          standing: !isOneOff(),
         }),
       });
       if (!res.ok) throw new Error('reorder failed');
-      toast('Route order saved');
+      toast('Order saved for this day');
     } catch {
       toast('Could not save the new order', 'error');
     } finally {

@@ -38,6 +38,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase';
 import { todayISO } from '@/lib/format';
+import { optimizeDays } from '@/lib/auto-optimize';
 import { isHeldForCard } from '@/lib/card-hold';
 import { moneyAfterSkip } from '@/lib/skip-visit';
 import type { Customer } from '@/lib/types';
@@ -95,6 +96,7 @@ export async function POST(request: Request) {
     const customers = (custData ?? []) as Customer[];
 
     const created: { customer_id: string; scheduled_at: string }[] = [];
+    const newIds = new Set<string>();
     const skipped: { customer_id: string; scheduled_at: string; reason: string }[] = [];
     const failed: { customer_id: string; error: string }[] = [];
     const held: { customer_id: string; next_visit_date: string }[] = [];
@@ -149,17 +151,17 @@ export async function POST(request: Request) {
               reason: 'already exists',
             });
           } else {
-            const { error: insErr } = await sb.from('appointments').insert({
+            const { data: made, error: insErr } = await sb.from('appointments').insert({
               customer_id: c.id,
               scheduled_at: visitDate,
               service_type: c.service_type ?? null,
               status: 'scheduled',
               assigned_to: null,
-              // Inherit the client's standing route order so the new route comes up
-              // pre-sorted (undefined before migration 002, falls back to null).
+              // Only a stand-in. The whole day gets optimized below.
               route_position: c.route_order ?? null,
-            });
+            }).select('id').single();
             if (insErr) throw insErr;
+            newIds.add((made as { id: string }).id);
             created.push({ customer_id: c.id, scheduled_at: visitDate });
           }
 
@@ -186,10 +188,24 @@ export async function POST(request: Request) {
       }
     }
 
+    // Put every day that gained a visit in the quickest order. The visits are
+    // already booked, so a map problem here only leaves them unsorted.
+    let optimized: string[] = [];
+    let optimizeError: string | undefined;
+    try {
+      const days = Array.from(new Set(created.map((v) => v.scheduled_at.slice(0, 10)))).filter((d) => d >= today);
+      optimized = await optimizeDays(sb, days, newIds);
+    } catch (err) {
+      optimizeError = err instanceof Error ? err.message : 'unknown';
+      console.error('generate: could not optimize the new routes', optimizeError);
+    }
+
     return NextResponse.json({
       ran: true,
       today,
       horizon,
+      optimized,
+      optimizeError,
       created,
       skipped,
       held,

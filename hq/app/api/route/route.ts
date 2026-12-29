@@ -16,8 +16,7 @@
 // PATCH /api/route   (one body, two supported actions)
 //   Reorder:   { action: 'reorder', date, order: string[] }  // ordered appointment ids
 //                -> 200 { ok: true, updated: number }
-//              Add standing: false to change this day only, leaving each
-//              client's usual order alone (used by Optimize route).
+//              Changes this day only. The daily run then leaves it alone.
 //   Mark done: { action: 'status', id, status: 'completed' | 'scheduled' }
 //                -> 200 { ok: true, id, status, billing, billingError? }
 //              Skipping also settles that week's money, see lib/skip-visit.ts.
@@ -28,6 +27,7 @@ import { supabaseServer } from '@/lib/supabase';
 import { autoChargeOnCompletion, weekOfDate, type AutoChargeOutcome } from '@/lib/charge-core';
 import { todayISO } from '@/lib/format';
 import { moneyAfterSkip, moneyAfterUnskip, type SkipOutcome } from '@/lib/skip-visit';
+import { markHandOrdered } from '@/lib/auto-optimize';
 import type { Appointment, ApptStatus, Customer } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -153,36 +153,13 @@ export async function PATCH(request: Request) {
         updated++;
       }
 
-      // Also persist a STANDING order per client (customers.route_order) so every
-      // future route for this day-of-week inherits it. Best-effort: if the column
-      // doesn't exist yet (migration 002 not run), this no-ops without failing.
-      if (payload.standing === false) return NextResponse.json({ ok: true, updated });
-      try {
-        const ids = order as string[];
-        const { data: rows } = await sb
-          .from('appointments')
-          .select('id, customer_id')
-          .in('id', ids);
-        const custByAppt = new Map(
-          ((rows ?? []) as { id: string; customer_id: string }[]).map((r) => [r.id, r.customer_id])
-        );
-        for (let i = 0; i < ids.length; i++) {
-          const cid = custByAppt.get(ids[i]);
-          if (!cid) continue;
-          await sb.from('customers').update({ route_order: i + 1 }).eq('id', cid);
-          // Later routes are already booked, so they need the new order too.
-          if (typeof payload.date === 'string') {
-            await sb
-              .from('appointments')
-              .update({ route_position: i + 1 })
-              .eq('customer_id', cid)
-              .eq('status', 'scheduled')
-              .gt('scheduled_at', payload.date);
-          }
+      // Remember it, so the daily run leaves this day in his order.
+      if (typeof payload.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(payload.date)) {
+        try {
+          await markHandOrdered(sb, payload.date, todayISO());
+        } catch (err) {
+          console.error('reorder: could not mark the day', err instanceof Error ? err.message : 'unknown');
         }
-      } catch {
-        // route_order column not present yet, standing order will start working
-        // after migration 002 is run. Per-day reorder above still saved.
       }
 
       return NextResponse.json({ ok: true, updated });

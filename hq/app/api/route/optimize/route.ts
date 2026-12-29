@@ -10,7 +10,8 @@ import { getRouteHome } from '@/lib/route-home';
 import { locate, PlacesError } from '@/lib/places';
 import { driveSeconds, gridMeters, type Point } from '@/lib/drive-estimate';
 import { bestOrder, mappableAddress, tripCost } from '@/lib/route-optimize';
-import { fullName, todayISO } from '@/lib/format';
+import { lateness, limitsFor, ROUTE_START } from '@/lib/done-by';
+import { BUSINESS_TZ, fullName, todayISO } from '@/lib/format';
 import type { Customer } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
     const rows = (apptData ?? []) as Row[];
     const { data: custData, error: custError } = await sb
       .from('customers')
-      .select('id, first_name, last_name, address, city, zip')
+      .select('id, first_name, last_name, address, city, zip, flags')
       .in('id', rows.map((r) => r.customer_id));
     if (custError) throw custError;
     const customers = new Map(((custData ?? []) as Customer[]).map((c) => [c.id, c]));
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
       const row = byId.get(id);
       if (row?.status !== 'scheduled') return [];
       const c = customers.get(row.customer_id);
-      return [{ id, name: (c && fullName(c)) || 'Unnamed client', address: mappableAddress(c) }];
+      return [{ id, name: (c && fullName(c)) || 'Unnamed client', address: mappableAddress(c), flags: c?.flags }];
     });
     // Partway through today, start from the last stop he finished.
     let last: Customer | undefined;
@@ -106,9 +107,14 @@ export async function POST(request: Request) {
     const seconds = meters.map((row) => row.map(driveSeconds));
 
     const now = placed.map((_, k) => k + 1);
-    const best = bestOrder(seconds);
+    // Once he is out working, the clock runs from now.
+    const [h, min] = new Date().toLocaleTimeString('en-GB', { timeZone: BUSINESS_TZ }).split(':').map(Number);
+    const startAt = date === todayISO() ? Math.max(lastPoint ? 0 : ROUTE_START, h * 60 + min) : ROUTE_START;
+    const limits = limitsFor(placed.map((s) => s.flags), startAt);
+    const best = bestOrder(seconds, limits);
     // A tie is not worth shuffling his day for.
-    const order = tripCost(best, seconds) < tripCost(now, seconds) - 30 ? best : now;
+    const score = (o: number[]) => tripCost(o, seconds) + lateness(o, seconds, limits) * 100;
+    const order = score(best) < score(now) - 30 ? best : now;
 
     const totals = (o: number[]) => ({
       minutes: Math.round(tripCost(o, seconds) / 60),

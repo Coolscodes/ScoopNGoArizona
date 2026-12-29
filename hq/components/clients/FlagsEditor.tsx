@@ -7,6 +7,7 @@ import { useToast, Input, Button, cn } from '@/components/ui';
 
 const PRESETS = [
   NO_CARD_FLAG,
+  'done by 11am',
   'dog aggressive',
   'gate code changed',
   'cash customer',

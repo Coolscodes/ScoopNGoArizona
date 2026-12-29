@@ -4,6 +4,8 @@
 // row 0 is the starting point and column 0 is home. Drives are not symmetric
 // (one way streets, freeway ramps), so cost[i][j] need not equal cost[j][i].
 
+import { lateness, type Limits } from './done-by';
+
 export type Matrix = number[][];
 
 export function tripCost(order: number[], cost: Matrix): number {
@@ -19,13 +21,19 @@ export function tripCost(order: number[], cost: Matrix): number {
 // Exact answer. 15 stops is about 7 million steps, a fraction of a second.
 const EXACT_LIMIT = 15;
 
-function exact(cost: Matrix): number[] {
+// Null when no order meets every cutoff. The quickest way to reach a stop is also
+// the earliest, so dropping late arrivals along the way still finds the best.
+function exact(cost: Matrix, limits?: Limits): number[] | null {
   const n = cost.length - 1;
   const size = 1 << n;
   const best = new Float64Array(size * n).fill(Infinity);
   const from = new Int8Array(size * n).fill(-1);
-  for (let j = 0; j < n; j++) best[(1 << j) * n + j] = cost[0][j + 1];
+  for (let j = 0; j < n; j++) {
+    if (!limits || cost[0][j + 1] <= limits.latest[j + 1]) best[(1 << j) * n + j] = cost[0][j + 1];
+  }
   for (let mask = 1; mask < size; mask++) {
+    let yards = 0;
+    if (limits) for (let j = 0; j < n; j++) if (mask & (1 << j)) yards += limits.yard;
     for (let j = 0; j < n; j++) {
       const here = best[mask * n + j];
       if (here === Infinity) continue;
@@ -33,6 +41,7 @@ function exact(cost: Matrix): number[] {
         if (mask & (1 << k)) continue;
         const slot = (mask | (1 << k)) * n + k;
         const c = here + cost[j + 1][k + 1];
+        if (limits && c + yards > limits.latest[k + 1]) continue;
         if (c < best[slot]) {
           best[slot] = c;
           from[slot] = j;
@@ -45,6 +54,7 @@ function exact(cost: Matrix): number[] {
   for (let j = 1; j < n; j++) {
     if (best[mask * n + j] + cost[j + 1][0] < best[mask * n + last] + cost[last + 1][0]) last = j;
   }
+  if (limits && best[mask * n + last] === Infinity) return null;
   const order: number[] = [];
   while (last >= 0) {
     order.push(last + 1);
@@ -57,7 +67,9 @@ function exact(cost: Matrix): number[] {
 
 // For bigger days: start from every "closest next" route, then keep moving and
 // reversing runs of stops for as long as that saves time.
-function improved(cost: Matrix): number[] {
+function improved(cost: Matrix, limits?: Limits): number[] {
+  // Being late costs far more than any drive.
+  const score = (o: number[]) => tripCost(o, cost) + lateness(o, cost, limits) * 100;
   const n = cost.length - 1;
   let winner: number[] = [];
   let winnerCost = Infinity;
@@ -71,7 +83,7 @@ function improved(cost: Matrix): number[] {
       }
       order.push(next);
     }
-    let c = tripCost(order, cost);
+    let c = score(order);
     for (let better = true; better; ) {
       better = false;
       for (let i = 0; i < n; i++) {
@@ -87,7 +99,7 @@ function improved(cost: Matrix): number[] {
             }
           }
           for (const t of tries) {
-            const tc = tripCost(t, cost);
+            const tc = score(t);
             if (tc < c - 1e-6) {
               order = t;
               c = tc;
@@ -105,10 +117,11 @@ function improved(cost: Matrix): number[] {
   return winner;
 }
 
-export function bestOrder(cost: Matrix): number[] {
+export function bestOrder(cost: Matrix, limits?: Limits): number[] {
   const n = cost.length - 1;
   if (n <= 0) return [];
-  return n <= EXACT_LIMIT ? exact(cost) : improved(cost);
+  // When a cutoff cannot be met at all, get as close to it as possible.
+  return (n <= EXACT_LIMIT ? exact(cost, limits) : null) ?? improved(cost, limits);
 }
 
 type Place = { address?: string | null; city?: string | null; zip?: string | null };
