@@ -17,10 +17,21 @@ const DESCRIPTIONS: Record<string, string> = {
     'Ask happy clients for a review after their 4th completed visit.',
   failed_payment:
     'Alert you (and optionally the client) when a card charge fails.',
+  lead_followup:
+    'Email you each morning with the leads to text that day and the exact message for each. You send them from your own phone.',
 };
+
+// Rows the daily cron writes for its own bookkeeping. They are state, not
+// settings, so they must never appear as something with a switch next to it.
+const SYSTEM_KEYS = new Set(['cron_heartbeat']);
 
 // Grouping so the page reads sensibly instead of a flat list.
 const GROUPS: { title: string; hint: string; keys: string[] }[] = [
+  {
+    title: 'Leads',
+    hint: 'Chasing people who asked for a quote and have not replied yet.',
+    keys: ['lead_followup'],
+  },
   {
     title: 'Client messaging',
     hint: 'Texts sent to clients around their visits.',
@@ -74,9 +85,10 @@ export function AutomationsList({ initial }: { initial: Automation[] }) {
   const [savingKey, setSavingKey] = useState<string | null>(null);
 
   const byKey = new Map(items.map((a) => [a.key, a]));
-  // Any seeded rows whose key isn't in a defined group still render in "Other".
+  // Any seeded rows whose key isn't in a defined group still render in "Other",
+  // minus the system rows, which have no business being toggleable.
   const grouped = new Set(GROUPS.flatMap((g) => g.keys));
-  const ungrouped = items.filter((a) => !grouped.has(a.key));
+  const ungrouped = items.filter((a) => !grouped.has(a.key) && !SYSTEM_KEYS.has(a.key));
 
   async function toggle(item: Automation) {
     const nextEnabled = !item.enabled;

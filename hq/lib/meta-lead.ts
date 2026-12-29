@@ -6,7 +6,7 @@
 // ============
 // The leads table has no source, address or city column, so those go in notes,
 // joined with " | ". Two readers depend on that shape:
-//   cityFromNotes() reads "City answer: X" up to the next pipe
+//   parseLeadNotes() reads "City answer: X" up to the next pipe
 //   /api/cron/meta-leads finds leads it already has by the "meta:<id>" marker
 // Pipes inside answers are replaced, so an answer can never fake a segment.
 

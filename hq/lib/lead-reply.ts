@@ -1,27 +1,5 @@
-// The first-touch text we send a Meta lead, built from their own form answers.
-//
-// WHY THIS EXISTS
-// ===============
-// A lead who fills out an instant form has told us their city, their dog count
-// and how often they want service. Reading those three back to them is the whole
-// pitch of the first text: it proves a person looked at the request, and it turns
-// the reply into a one word "yep" instead of a conversation. That message has to
-// be assembled from the lead row, so it lives here rather than being typed out.
-//
-// This module is send-channel agnostic on purpose. Right now the text goes out
-// from Jett's own phone via a prefilled sms: link (see smsLink below), but if we
-// ever move to Twilio the same leadReplyText() feeds it unchanged.
-//
-// House style: no dashes as punctuation anywhere in customer-facing copy.
-
-export interface ReplyLead {
-  firstName?: string | null;
-  city?: string | null;
-  zip?: string | null;
-  dogs?: string | null;
-  frequency?: string | null;
-  createdAt?: string | null;
-}
+// Phone checks and tap to send links for leads. The wording of every text lives
+// in lib/lead-texts.ts.
 
 // A phone is useless to us if it is all one repeated digit or too short to dial.
 // The very first real lead came in as 11111111111, so junk numbers are the norm,
@@ -45,24 +23,6 @@ export function toE164(raw?: string | null): string {
   return '';
 }
 
-// "a few minutes ago" is true when the poller catches a lead on its 5 minute
-// cycle, and a lie the morning after a lead came in at 11pm. Three buckets is
-// enough to never sound wrong.
-function whenPhrase(createdAt?: string | null, now: Date = new Date()): string {
-  if (!createdAt) return 'a few minutes ago';
-  const t = new Date(createdAt).getTime();
-  if (!Number.isFinite(t)) return 'a few minutes ago';
-  const minutes = (now.getTime() - t) / 60000;
-  if (minutes < 45) return 'a few minutes ago';
-  if (minutes < 600) return 'earlier today';
-  return 'recently';
-}
-
-// The city question is not on every version of the form, so fall back to the zip.
-function placePhrase(lead: ReplyLead): string {
-  return (lead.city ?? '').trim() || (lead.zip ?? '').trim();
-}
-
 // The dogs answer arrives as "2", "3+", or occasionally "2 dogs" depending on
 // whether the form used a dropdown or a free text field.
 export function dogPhrase(raw?: string | null): string {
@@ -72,58 +32,6 @@ export function dogPhrase(raw?: string | null): string {
   const n = s.match(/^(\d+)\+?$/);
   if (n) return `${s} ${n[1] === '1' ? 'dog' : 'dogs'}`;
   return `${s} dogs`;
-}
-
-// Form option labels get rewritten every time the form is rebuilt, so normalize
-// to something that reads naturally in "..., and weekly service?". Order matters:
-// "twice a week" and "every other week" both contain "week".
-function frequencyPhrase(raw?: string | null): string {
-  const s = (raw ?? '').trim().toLowerCase();
-  if (!s) return '';
-  if (s.includes('one time') || s.includes('one-time') || s.includes('once')) {
-    return 'a one time cleanup';
-  }
-  if (s.includes('twice')) return 'twice a week service';
-  if (s.includes('other week') || s.includes('biweek') || s.includes('bi-week')) {
-    return 'every other week service';
-  }
-  if (s.includes('week')) return 'weekly service';
-  if (s.includes('month')) return 'monthly service';
-  return `${s} service`;
-}
-
-// "Chandler, 2 dogs, and weekly service" / "Chandler and 2 dogs" / "Chandler"
-function joinList(parts: string[]): string {
-  if (parts.length === 1) return parts[0];
-  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
-  return `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`;
-}
-
-/**
- * The exact text to send a new lead. Safe on a half empty lead: a missing name
- * becomes "Hi there", and a lead with nothing to confirm gets an open question
- * instead of a dangling "I just want to confirm:".
- */
-export function leadReplyText(lead: ReplyLead, now: Date = new Date()): string {
-  const name = (lead.firstName ?? '').trim();
-  const greeting = name ? `Hi ${name}` : 'Hi there';
-  const opener =
-    `${greeting} this is Jett with Scoop N Go dog waste removal. ` +
-    `I saw your request come in ${whenPhrase(lead.createdAt, now)}.`;
-
-  const details = [placePhrase(lead), dogPhrase(lead.dogs), frequencyPhrase(lead.frequency)].filter(
-    Boolean
-  );
-
-  if (details.length === 0) {
-    return (
-      `${opener}\n\n` +
-      `Quick question so I can get you a price: how many dogs do you have, ` +
-      `and what part of the East Valley are you in?`
-    );
-  }
-
-  return `${opener}\n\nI just want to confirm:\n\n${joinList(details)}?`;
 }
 
 /**

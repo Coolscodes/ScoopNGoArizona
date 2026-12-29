@@ -27,12 +27,18 @@ import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase';
 import { todayISO } from '@/lib/format';
 import { sendSms, isTwilioConfigured } from '@/lib/twilio';
-import type { Appointment, Automation, Customer } from '@/lib/types';
+import { sendEmail } from '@/lib/resend';
+import { digestHtml, digestSubject, digestText } from '@/lib/lead-digest';
+import { todaysList } from '@/lib/lead-followup';
+import type { Appointment, Automation, Customer, Lead } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
 const REVIEW_VISIT_THRESHOLD = 4;
 const REVIEW_URL = process.env.NEXT_PUBLIC_REVIEW_URL || 'our Google page';
+
+const DEFAULT_ALERT_EMAIL = 'jettbrown44@gmail.com'; // same as the new lead alert
+const HQ_URL = 'https://hq.scoopngoarizona.com';
 
 function authorized(request: Request): boolean {
   const secret = process.env.CRON_SECRET;
@@ -119,6 +125,11 @@ export async function POST(request: Request) {
 
     const results = {
       twilio_configured: twilioConfigured,
+      lead_followup: {
+        enabled: isEnabled(autos, 'lead_followup'),
+        listed: 0,
+        emailed: false,
+      },
       review_request: {
         enabled: isEnabled(autos, 'review_request'),
         sent: 0,
@@ -134,6 +145,32 @@ export async function POST(request: Request) {
         no_phone: 0,
       },
     };
+
+    // ---- Lead follow-up: email Jett today's list of leads to text ----
+    // Nothing here contacts a lead. A problem with it must not stop the texts
+    // to clients below.
+    if (results.lead_followup.enabled) {
+      try {
+        const { data: leads, error: lErr } = await sb
+          .from('leads')
+          .select('*')
+          .in('status', ['new', 'contacted']);
+        if (lErr) throw lErr;
+        const list = todaysList((leads ?? []) as Lead[], today);
+        results.lead_followup.listed = list.length;
+        if (list.length > 0) {
+          results.lead_followup.emailed = await sendEmail({
+            to: [process.env.LEAD_ALERT_EMAIL || DEFAULT_ALERT_EMAIL],
+            subject: digestSubject(list),
+            text: digestText(list, today, HQ_URL),
+            html: digestHtml(list, today, HQ_URL),
+          });
+          if (!results.lead_followup.emailed) console.error('lead_followup: email not sent');
+        }
+      } catch (err) {
+        console.error('lead_followup failed', (err as { message?: string })?.message ?? err);
+      }
+    }
 
     // ---- Review requests: customers who have hit the completed-visit threshold ----
     if (results.review_request.enabled) {

@@ -3,9 +3,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button, Card, EmptyState, Input, cn } from '@/components/ui';
-import { phone as fmtPhone, fullName, shortDate } from '@/lib/format';
+import { phone as fmtPhone, fullName, shortDate, todayISO } from '@/lib/format';
+import { nextText, suggest, tracksFollowup } from '@/lib/lead-followup';
 import { frequencyLabel, parseLeadNotes } from '@/lib/lead-notes';
-import { dogPhrase, leadReplyText, smsLink, telLink } from '@/lib/lead-reply';
+import { dogPhrase, smsLink, telLink } from '@/lib/lead-reply';
+import { dayLabel } from '@/lib/signup-plan';
 import { isOutOfArea } from '@/lib/service-area';
 import type { Lead, LeadStatus } from '@/lib/types';
 
@@ -20,20 +22,22 @@ const FILTERS: Array<{ key: FilterKey; label: string }> = [
   { key: 'lost', label: 'Lost' },
 ];
 
-// Opens Messages with the confirmation text already written, so it goes out from
-// Jett's own number rather than some unfamiliar business line.
+// Opens Messages from Jett's own number, with the next suggested text filled in
+// when this lead has one coming.
 function textLink(l: Lead): string {
-  return smsLink(
-    l.phone,
-    leadReplyText({
-      firstName: l.first_name,
-      city: parseLeadNotes(l.notes).city,
-      zip: l.zip,
-      dogs: l.dogs,
-      frequency: l.service_type,
-      createdAt: l.created_at,
-    })
-  );
+  return smsLink(l.phone, suggest(l, todayISO())?.text ?? '');
+}
+
+// Where this lead stands, or null when there is nothing coming.
+function followupLabel(l: Lead): string | null {
+  if (!tracksFollowup(l)) return null;
+  const today = todayISO();
+  const next = nextText(l, today);
+  if (!next) return null;
+  if (next.dueOn <= today) return 'Text due';
+  if (next.kind === 'waiting') return `Back ${dayLabel(next.dueOn)}`;
+  if (next.kind === 'quiet') return 'Replied';
+  return `Next ${dayLabel(next.dueOn)}`;
 }
 
 const FOCUS =
@@ -88,6 +92,7 @@ function LeadRow({
   const summary = [info.city || lead.zip, dogPhrase(lead.dogs), frequencyLabel(lead.service_type)]
     .filter(Boolean)
     .join(' · ');
+  const followup = followupLabel(lead);
   const sms = textLink(lead);
   const tel = telLink(lead.phone);
   const phoneText = displayPhone(lead.phone);
@@ -132,6 +137,7 @@ function LeadRow({
 
         <div className="order-3 md:order-none text-sm self-center">
           <div className="text-muted whitespace-nowrap">{ageLabel(lead.created_at)}</div>
+          {followup && <div className="text-xs text-muted whitespace-nowrap">{followup}</div>}
         </div>
 
         <div className="relative justify-self-end md:justify-self-start">

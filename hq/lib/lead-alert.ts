@@ -15,7 +15,9 @@
 //
 // House style: no dashes as punctuation in anything the customer eventually sees.
 
-import { leadReplyText, smsLink, telLink } from './lead-reply';
+import { todayISO } from './format';
+import { smsLink, telLink } from './lead-reply';
+import { leadText } from './lead-texts';
 
 export interface LeadAlert {
   createdAt: string;
@@ -45,16 +47,20 @@ function submittedAt(lead: LeadAlert): string {
   return new Date(lead.createdAt).toLocaleString('en-US', { timeZone: 'America/Phoenix' });
 }
 
-/** The first-touch reply, filled in from this lead's own answers. */
+/** The first text to send, filled in from this lead's own answers. */
 export function replyText(lead: LeadAlert): string {
-  return leadReplyText({
-    firstName: lead.first,
-    city: lead.city,
-    zip: lead.zip,
-    dogs: lead.dogs,
-    frequency: lead.frequency,
-    createdAt: lead.createdAt,
-  });
+  return leadText(
+    {
+      first_name: lead.first,
+      zip: lead.zip,
+      dogs: lead.dogs,
+      service_type: lead.frequency,
+      notes: lead.city ? `City answer: ${lead.city}` : '',
+    },
+    'first',
+    0,
+    todayISO()
+  );
 }
 
 // Every value in the HTML below is typed by a stranger into a Facebook form, so

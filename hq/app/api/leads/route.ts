@@ -2,10 +2,21 @@
 //   GET   /api/leads?status=          -> 200 { leads: Lead[] }
 //   PATCH /api/leads                   -> update status OR convert-to-client
 //     { id, status }                   -> 200 { lead }            (status update)
+//     { id, followup: {...} }          -> 200 { lead, prev }      (see saveFollowup)
 //     { id, action: 'convert' }        -> 200 { lead, customer }  (creates a customer)
 
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase';
+import { todayISO } from '@/lib/format';
+import {
+  afterLater,
+  afterReplied,
+  afterSent,
+  nextText,
+  tracksFollowup,
+  type FollowupPatch,
+} from '@/lib/lead-followup';
+import { addDaysISO, isISODate } from '@/lib/signup-plan';
 import type { Lead, Customer, LeadStatus } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -104,6 +115,9 @@ export async function PATCH(request: Request) {
     }
   }
 
+  // --- Follow-up ----------------------------------------------------------
+  if (body.followup !== undefined) return saveFollowup(lead, body.followup);
+
   // --- Status update -----------------------------------------------------
   const status = typeof body.status === 'string' ? body.status : '';
   if (!STATUSES.includes(status as LeadStatus)) {
@@ -122,6 +136,86 @@ export async function PATCH(request: Request) {
     const message = err instanceof Error ? err.message : 'Failed to update lead';
     return NextResponse.json({ error: message }, { status: 500 });
   }
+}
+
+// What Jett tapped on the Follow up today list:
+//   { action: 'sent', kind, step }   the text he confirms he sent
+//   { action: 'replied' }            they answered
+//   { action: 'later', on }          they asked us to come back on a date
+//   { action: 'lost' }               stop for good
+//   { action: 'undo', prev }         put back what an earlier call returned
+async function saveFollowup(lead: Lead, input: unknown): Promise<NextResponse> {
+  const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
+  if (typeof input !== 'object' || input === null) return bad('Invalid follow-up');
+  if (!tracksFollowup(lead)) return bad('Run migration 007 first', 409);
+  const f = input as Record<string, unknown>;
+  const today = todayISO();
+
+  const prev: FollowupPatch = {
+    status: lead.status,
+    followup_step: lead.followup_step ?? 0,
+    followup_at: lead.followup_at ?? null,
+    followup_state: lead.followup_state ?? 'active',
+    followup_on: lead.followup_on ?? null,
+  };
+
+  let patch: FollowupPatch;
+  if (f.action === 'undo') {
+    const p = readPatch(f.prev);
+    if (!p || lead.status === 'converted') return bad('Nothing to undo');
+    patch = p;
+  } else {
+    if (lead.status !== 'new' && lead.status !== 'contacted') return bad('This lead is closed', 409);
+    if (f.action === 'sent') {
+      // A double tap or a stale page must not skip a step.
+      const next = nextText(lead, today);
+      if (!next || next.kind !== f.kind || next.step !== f.step) {
+        return bad('This lead already moved on', 409);
+      }
+      patch = afterSent(next, today, new Date());
+    } else if (f.action === 'replied') {
+      patch = afterReplied(lead, today);
+    } else if (f.action === 'lost') {
+      patch = { ...prev, status: 'lost' };
+    } else if (f.action === 'later') {
+      if (!isISODate(f.on) || f.on <= today || f.on > addDaysISO(today, 366)) {
+        return bad('Pick a date in the next year');
+      }
+      patch = afterLater(lead, f.on);
+    } else {
+      return bad('Invalid follow-up');
+    }
+  }
+
+  const { data, error } = await supabaseServer()
+    .from('leads')
+    .update(patch)
+    .eq('id', lead.id)
+    .select('*')
+    .single();
+  if (error) return bad(error.message, 500);
+  return NextResponse.json({ lead: data as Lead, prev });
+}
+
+function readPatch(raw: unknown): FollowupPatch | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const p = raw as FollowupPatch;
+  const ok =
+    STATUSES.includes(p.status) &&
+    Number.isInteger(p.followup_step) &&
+    p.followup_step >= 0 &&
+    p.followup_step <= 5 &&
+    ['active', 'replied', 'waiting'].includes(p.followup_state) &&
+    (p.followup_on === null || isISODate(p.followup_on)) &&
+    (p.followup_at === null || Number.isFinite(Date.parse(String(p.followup_at))));
+  if (!ok) return null;
+  return {
+    status: p.status,
+    followup_step: p.followup_step,
+    followup_at: p.followup_at,
+    followup_state: p.followup_state,
+    followup_on: p.followup_on,
+  };
 }
 
 // Map a free-text lead service_type onto the customer ServiceType enum where possible.

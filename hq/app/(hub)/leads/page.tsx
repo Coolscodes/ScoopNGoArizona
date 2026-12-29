@@ -1,4 +1,5 @@
 import { PageHeader } from '@/components/ui';
+import { FollowupToday } from '@/components/leads/FollowupToday';
 import { LeadsInbox } from '@/components/leads/LeadsInbox';
 import { supabaseServer } from '@/lib/supabase';
 import type { Lead } from '@/lib/types';
@@ -26,6 +27,7 @@ export default async function LeadsPage() {
         title="Requests"
         subtitle={`${newCount} new · ${leads.length} total`}
       />
+      <FollowupToday leads={leads} />
       <LeadsInbox leads={leads} />
     </div>
   );
