@@ -65,7 +65,7 @@ function placePhrase(lead: ReplyLead): string {
 
 // The dogs answer arrives as "2", "3+", or occasionally "2 dogs" depending on
 // whether the form used a dropdown or a free text field.
-function dogPhrase(raw?: string | null): string {
+export function dogPhrase(raw?: string | null): string {
   const s = (raw ?? '').trim();
   if (!s) return '';
   if (/dog/i.test(s)) return s.toLowerCase();
