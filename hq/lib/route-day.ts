@@ -64,6 +64,13 @@ export function payGroups<T extends StopMoney & { status: string }>(stops: T[]) 
   return out;
 }
 
+/** Money already settled for this visit. Null when it is not, or he bills monthly. */
+export function settledLabel(s: StopMoney): string | null {
+  const pay = payState(s);
+  if (pay.kind !== 'paid') return null;
+  return pay.amount > 0 ? 'Paid' : 'Free visit';
+}
+
 const METHODS: Record<string, string> = {
   card: 'Card', cash: 'Cash', venmo: 'Venmo', zelle: 'Zelle', check: 'Check', applepay: 'Apple Pay',
 };

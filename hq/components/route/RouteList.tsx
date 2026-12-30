@@ -10,7 +10,7 @@ import {
 } from '@hello-pangea/dnd';
 import { Button, EmptyState, Modal, StatusPill, Avatar, Select, useToast, cn } from '@/components/ui';
 import { fullName, initials, phone, money } from '@/lib/format';
-import { allDoneText, daySummary, payState, textUrl, type StopMoney } from '@/lib/route-day';
+import { allDoneText, daySummary, payState, settledLabel, textUrl, type StopMoney } from '@/lib/route-day';
 import { NextStop } from './NextStop';
 import { OptimizeRoute } from './OptimizeRoute';
 import { TimeLeft } from './TimeLeft';
@@ -332,7 +332,7 @@ export function RouteList({
   function chargeButton(stop: RouteStop) {
     const pay = payState(stop);
     if (stop.status !== 'completed') return null;
-    if (pay.kind === 'paid') return <span className="text-sm text-brand font-heading font-bold px-1">Paid</span>;
+    if (pay.kind === 'paid') return <span className="text-sm text-brand font-heading font-bold px-1">{settledLabel(stop)}</span>;
     if (pay.kind !== 'chargeable' || paidElsewhere.includes(stop.id)) return null;
     return (
       <Button variant="primary" size="sm" disabled={chargeBusy} onClick={() => setCharging(stop)}>
@@ -499,6 +499,11 @@ export function RouteList({
                                 {cust ? fullName(cust) : 'Unknown customer'}
                               </span>
                               <StatusPill status={stop.status} />
+                              {stop.status === 'scheduled' && settledLabel(stop) && (
+                                <span className="text-[0.68rem] px-2 py-0.5 rounded-full font-heading font-bold bg-brand-light text-brand">
+                                  {settledLabel(stop)}
+                                </span>
+                              )}
                               {stop.flags.map((f) => (
                                 <span
                                   key={f}

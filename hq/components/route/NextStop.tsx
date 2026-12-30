@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/components/ui';
 import { fullName, money } from '@/lib/format';
-import { callUrl, navigateUrl, onMyWayText, payState, textUrl } from '@/lib/route-day';
+import { callUrl, navigateUrl, onMyWayText, payState, settledLabel, textUrl } from '@/lib/route-day';
 import type { RouteStop } from './RouteList';
 
 const LINK =
@@ -53,7 +53,7 @@ export function NextStop({
   const nav = navigateUrl(c);
   const address = [c?.address, c?.city, c?.zip].filter(Boolean).join(', ');
   const payLabel =
-    pay.kind === 'paid' ? 'Paid'
+    pay.kind === 'paid' ? settledLabel(stop)
     : pay.kind === 'monthly' ? 'Bills monthly'
     : pay.kind === 'no_price' ? 'No price set'
     : pay.kind === 'no_card' ? `${money(pay.amount)}, no card`

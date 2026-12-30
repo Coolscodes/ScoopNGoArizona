@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { countVisitsByWeek, serviceDay } from '../lib/visits';
 import { weekOfDate } from '../lib/charge-core';
-import { allDoneText, callUrl, daySummary, methodLabel, navigateUrl, onMyWayText, payGroups, payState, textUrl } from '../lib/route-day';
+import { allDoneText, callUrl, daySummary, methodLabel, navigateUrl, onMyWayText, payGroups, payState, settledLabel, textUrl } from '../lib/route-day';
 
 const stop = { status: 'scheduled', price: 20, invoice: null, has_card: true, bills_monthly: false };
 
@@ -83,4 +83,11 @@ test('links are built from messy phone numbers and addresses', () => {
 
 test('texts carry no dash punctuation', () => {
   for (const t of [onMyWayText('Sam'), allDoneText()]) assert.doesNotMatch(t, /[\u2013\u2014]| - /);
+});
+
+test('a free visit is not labelled the same as a paid one', () => {
+  const s = { price: 25, has_card: true, bills_monthly: false };
+  assert.equal(settledLabel({ ...s, invoice: { status: 'paid', amount: 0 } }), 'Free visit');
+  assert.equal(settledLabel({ ...s, invoice: { status: 'paid', amount: 25 } }), 'Paid');
+  assert.equal(settledLabel({ ...s, invoice: null }), null);
 });
