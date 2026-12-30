@@ -259,7 +259,7 @@ export async function defaultPaymentMethodFor(
 // --- core charge --------------------------------------------------------------
 
 export type ChargeResult =
-  | { name: string; status: 'charged'; amount: number; week?: string }
+  | { name: string; status: 'charged'; amount: number; week?: string; reason?: string }
   | { name: string; status: 'skipped'; reason: string }
   | { name: string; status: 'failed'; reason: string };
 

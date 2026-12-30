@@ -8,6 +8,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, useToast } from '@/components/ui';
 import { money } from '@/lib/format';
+import { isChargeFor, splitMonth } from '@/lib/charge-split';
+import { dayLabel } from '@/lib/signup-plan';
 import { useCardSetupLink } from '@/components/clients/useCardSetupLink';
 
 interface OpenWeek {
@@ -29,6 +31,8 @@ interface EligibleClient {
   openThisWeek: number | null;
   openWeeks: OpenWeek[];
   autoCharge: boolean;
+  billsMonthly: boolean;
+  month: { label: string; price: number; amount: number; weeks: { periodStart: string; visitDate: string }[] } | null;
 }
 
 interface ChargeRunResult {
@@ -49,7 +53,8 @@ interface ChargeRunResult {
 interface RowState {
   checked: boolean;
   amount: string;
-  // 'current' = this week; otherwise the period_start of an unpaid past week.
+  // 'current' = this week, 'month' / 'tip' / 'extra' = not one plain week;
+  // otherwise the period_start of an unpaid past week.
   week: string;
 }
 
@@ -68,6 +73,34 @@ const RESULT_ICON: Record<string, string> = {
   failed: '❌',
   skipped: '⏭',
 };
+
+function startingRow(c: EligibleClient): RowState {
+  // Monthly clients and anyone already paid up are never ticked for him.
+  if (c.billsMonthly) {
+    return { checked: false, amount: c.month ? String(c.month.amount) : '', week: c.month ? 'month' : 'extra' };
+  }
+  const oldest = c.openWeeks?.[0];
+  if (c.paidThisWeek && !oldest) return { checked: false, amount: '', week: 'extra' };
+  // Default to the oldest unpaid week (and its owed amount) when the client is
+  // behind; otherwise this week at the standing price.
+  const amount = oldest?.amount ?? c.openThisWeek ?? c.price;
+  return {
+    checked: c.hasCard && !c.paidThisWeek && amount != null,
+    amount: amount != null ? String(amount) : '',
+    week: oldest?.periodStart ?? 'current',
+  };
+}
+
+// "Covers Dec 30, Jan 4 and Jan 13, plus a $15.00 tip"
+function monthNote(c: EligibleClient, amount: number): string | null {
+  if (!c.month || !(amount >= 1)) return null;
+  const { covered, left } = splitMonth(c.month.weeks.length, c.month.price, amount);
+  const all = covered === c.month.weeks.length;
+  const days = c.month.weeks.slice(0, covered).map((w) => dayLabel(w.visitDate)).join(', ');
+  const rest = left > 0 ? (all ? `plus a ${money(left)} tip` : `plus ${money(left)} extra`) : '';
+  const missing = all ? '' : ` Leaves ${c.month.weeks.length - covered} unpaid.`;
+  return `${covered ? `Covers ${days}${rest ? `, ${rest}` : ''}.` : `Less than one visit, so it counts as extra.`}${missing}`;
+}
 
 export function ChargeClientsModal({
   open,
@@ -90,6 +123,8 @@ export function ChargeClientsModal({
   const [submitting, setSubmitting] = useState(false);
   const [run, setRun] = useState<ChargeRunResult | null>(null);
   const [linkBusy, setLinkBusy] = useState<string | null>(null);
+  // One id per time the screen is opened, so a retry can not charge twice.
+  const runId = useRef('');
   const disarmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const todayName = new Date().toLocaleDateString('en-US', { weekday: 'long' });
@@ -97,6 +132,7 @@ export function ChargeClientsModal({
   // Load the eligibility preview whenever the modal opens.
   useEffect(() => {
     if (!open) return;
+    runId.current = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
     setRun(null);
     setArmed(false);
     setDayFilter('today');
@@ -117,16 +153,7 @@ export function ChargeClientsModal({
         setWeekStart(d.week?.periodStart ?? '');
         const init: Record<string, RowState> = {};
         for (const c of list) {
-          // Default to the oldest unpaid week (and its owed amount) when the
-          // client is behind; otherwise this week at the standing price.
-          // Chargeable rows start checked.
-          const oldest = c.openWeeks?.[0];
-          const amount = oldest?.amount ?? c.openThisWeek ?? c.price;
-          init[c.id] = {
-            checked: c.hasCard && !c.paidThisWeek && amount != null,
-            amount: amount != null ? String(amount) : '',
-            week: oldest?.periodStart ?? 'current',
-          };
+          init[c.id] = startingRow(c);
         }
         setRows(init);
       })
@@ -196,7 +223,8 @@ export function ChargeClientsModal({
     setRows((prev) => {
       const next = { ...prev };
       for (const c of visible) {
-        if (c.hasCard) next[c.id] = { ...next[c.id], checked };
+        // All only ticks plain weekly charges. A month, tip or extra is picked by hand.
+        if (c.hasCard && (!checked || !isChargeFor(next[c.id]?.week))) next[c.id] = { ...next[c.id], checked };
       }
       return next;
     });
@@ -232,8 +260,16 @@ export function ChargeClientsModal({
       // is shown here, "This week" included.
       const amounts: Record<string, number> = {};
       const weeks: Record<string, string> = {};
+      const what: Record<string, string> = {};
+      const monthWeeks: Record<string, string> = {};
       for (const p of selection.picks) {
         amounts[p.id] = p.amount;
+        if (isChargeFor(p.week)) {
+          what[p.id] = p.week;
+          const month = clients.find((c) => c.id === p.id)?.month;
+          if (p.week === 'month' && month) monthWeeks[p.id] = month.weeks.map((w) => w.periodStart).join(',');
+          continue;
+        }
         const start = p.week === 'current' ? weekStart : p.week;
         if (start) weeks[p.id] = start;
       }
@@ -244,6 +280,9 @@ export function ChargeClientsModal({
           customer_ids: selection.picks.map((p) => p.id),
           amounts,
           weeks,
+          what,
+          month_weeks: monthWeeks,
+          run_id: runId.current,
         }),
       });
       const data = (await res.json()) as ChargeRunResult & { error?: string };
@@ -417,36 +456,43 @@ export function ChargeClientsModal({
                               </Button>
                             </>
                           )}
-                          {c.openWeeks.length > 0 && (
+                          {c.hasCard && (
                             <select
                               value={r.week}
-                              disabled={!c.hasCard}
                               onChange={(e) => {
                                 const w = e.target.value;
                                 const wk = c.openWeeks.find(
                                   (o) => o.periodStart === w
                                 );
                                 // Re-prefill the amount for the chosen week.
-                                const amount = wk?.amount ?? c.price;
+                                const amount =
+                                  w === 'month' ? c.month?.amount
+                                  : w === 'tip' || w === 'extra' ? null
+                                  : wk?.amount ?? c.price;
                                 setRow(c.id, {
                                   week: w,
                                   amount: amount != null ? String(amount) : '',
                                 });
                               }}
-                              aria-label={`Week to charge for ${c.name}`}
-                              className="border-2 border-line rounded-[7px] px-2 py-1 text-xs bg-white text-ink max-w-[150px]"
+                              aria-label={`What ${c.name} is paying for`}
+                              className="border-2 border-line rounded-[7px] px-2 py-1 text-xs bg-white text-ink max-w-[170px]"
                             >
-                              {c.openWeeks.map((w) => (
+                              {c.month && (
+                                <option value="month">{c.month.label}</option>
+                              )}
+                              {!c.billsMonthly && c.openWeeks.map((w) => (
                                 <option key={w.periodStart} value={w.periodStart}>
                                   Owed: {w.label}
                                 </option>
                               ))}
-                              {!c.paidThisWeek &&
+                              {!c.billsMonthly && !c.paidThisWeek &&
                                 !c.openWeeks.some(
                                   (w) => w.periodStart === weekStart
                                 ) && (
                                   <option value="current">This week</option>
                                 )}
+                              <option value="tip">Tip</option>
+                              <option value="extra">Extra charge</option>
                             </select>
                           )}
                           <span className="flex items-center gap-1">
@@ -467,6 +513,9 @@ export function ChargeClientsModal({
                               }
                             />
                           </span>
+                          {c.hasCard && r.week === 'month' && monthNote(c, amountNum) && (
+                            <p className="basis-full text-xs text-muted">{monthNote(c, amountNum)}</p>
+                          )}
                         </li>
                       );
                     })}

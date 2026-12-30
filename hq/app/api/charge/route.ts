@@ -20,7 +20,9 @@ import {
 } from '@/lib/charge-core';
 import type { Customer } from '@/lib/types';
 import { fullName } from '@/lib/format';
-import { isMonthlyBilled } from '@/lib/monthly-billing';
+import { buildMonthlyBill, defaultBillingMonth, isMonthlyBilled, type MonthlyBill } from '@/lib/monthly-billing';
+import { isChargeFor, type ChargeFor } from '@/lib/charge-split';
+import { chargeFlexible } from '@/lib/flex-charge';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,13 +53,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  let body: { customer_ids?: unknown; amounts?: unknown; weeks?: unknown } = {};
+  let body: {
+    customer_ids?: unknown; amounts?: unknown; weeks?: unknown;
+    what?: unknown; month_weeks?: unknown; run_id?: unknown;
+  } = {};
   try {
-    body = (await request.json()) as {
-      customer_ids?: unknown;
-      amounts?: unknown;
-      weeks?: unknown;
-    };
+    body = ((await request.json()) ?? {}) as typeof body;
   } catch {
     // Empty body is allowed below; treated as no selection.
   }
@@ -84,6 +85,19 @@ export async function POST(request: Request) {
     for (const [id, v] of Object.entries(body.weeks as Record<string, unknown>)) {
       if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) weekPicks.set(id, v);
     }
+  }
+
+  // What the money is for, when it is not one plain week: a monthly client's
+  // month, a tip, or an extra charge. These always need a typed amount.
+  const whatFor = new Map<string, ChargeFor>();
+  if (body.what && typeof body.what === 'object') {
+    for (const [id, v] of Object.entries(body.what as Record<string, unknown>)) {
+      if (isChargeFor(v)) whatFor.set(id, v);
+    }
+  }
+  const runId = typeof body.run_id === 'string' && /^[\w-]{8,64}$/.test(body.run_id) ? body.run_id : null;
+  if (whatFor.size && !runId) {
+    return NextResponse.json({ error: 'Refresh the page and try again' }, { status: 400 });
   }
 
   const week = currentWeek();
@@ -126,10 +140,36 @@ export async function POST(request: Request) {
   for (const c of customers) {
     const name = fullName(c);
 
+    const what = whatFor.get(c.id);
+    if (what && runId) {
+      const amount = overrides.get(c.id);
+      if (!amount) {
+        results.push({ name, status: 'skipped', reason: 'Enter an amount of at least $1' });
+        continue;
+      }
+      let bill: MonthlyBill | undefined;
+      if (what === 'month') {
+        try {
+          bill = await buildMonthlyBill(sb, c, defaultBillingMonth());
+        } catch {
+          results.push({ name, status: 'skipped', reason: 'Could not load the visits. Not charged.' });
+          continue;
+        }
+        // Only charge against the visits he was shown.
+        const shown = (body.month_weeks as Record<string, unknown> | undefined)?.[c.id];
+        if (!isMonthlyBilled(c) || !bill.weeks.length || String(shown) !== bill.weeks.map((w) => w.periodStart).join(',')) {
+          results.push({ name, status: 'skipped', reason: 'Their visits changed. Not charged. Close this and open it again.' });
+          continue;
+        }
+      }
+      results.push(await chargeFlexible(sb, sk, c, { amount, what, runId, bill }));
+      continue;
+    }
+
     // Monthly clients pay for the month in one charge (/api/charge/month). A
     // weekly charge here would bill a week the monthly charge also covers.
     if (isMonthlyBilled(c)) {
-      results.push({ name, status: 'skipped', reason: 'Bills monthly, use Charge month on the client page' });
+      results.push({ name, status: 'skipped', reason: 'Bills monthly. Pick the month, a tip or an extra charge in Charge Clients' });
       continue;
     }
 
@@ -255,6 +295,18 @@ export async function GET(request: Request) {
     }
   }
 
+  // What each monthly client would pay for the month right now.
+  const bills = new Map<string, MonthlyBill>();
+  await Promise.all(
+    customers.filter((c) => isMonthlyBilled(c) && c.price_per_visit).map(async (c) => {
+      try {
+        bills.set(c.id, await buildMonthlyBill(sb, c, defaultBillingMonth()));
+      } catch {
+        // They can still be charged a tip or an extra.
+      }
+    })
+  );
+
   return NextResponse.json({
     week: {
       label: week.weekLabel,
@@ -274,6 +326,15 @@ export async function GET(request: Request) {
       openThisWeek: openAmount.get(c.id) ?? null,
       openWeeks: openWeeks.get(c.id) ?? [],
       autoCharge: Boolean(c.auto_charge),
+      billsMonthly: isMonthlyBilled(c),
+      month: bills.get(c.id)?.weeks.length
+        ? {
+            label: bills.get(c.id)!.label,
+            price: bills.get(c.id)!.price,
+            amount: bills.get(c.id)!.amount,
+            weeks: bills.get(c.id)!.weeks.map((w) => ({ periodStart: w.periodStart, visitDate: w.visitDate })),
+          }
+        : null,
     })),
   });
 }

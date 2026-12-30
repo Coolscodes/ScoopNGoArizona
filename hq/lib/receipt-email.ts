@@ -12,6 +12,7 @@ export interface ReceiptDetails {
   amount: number;
   period: string; // what was paid for, "Week of Jun 29 to Jul 5, 2026" or "January 2027"
   visits?: string; // visit dates covered, when one charge pays for several
+  extra?: { label: string; amount: number }; // a tip or extra inside the amount
   test?: boolean; // sample send with no charge behind it, labeled as such
 }
 
@@ -55,6 +56,7 @@ export function renderReceipt(
   const details: [string, string][] = [
     ['Service', receipt.period],
     ...(receipt.visits ? [['Visits', receipt.visits] as [string, string]] : []),
+    ...(receipt.extra ? [[receipt.extra.label, `$${receipt.extra.amount.toFixed(2)}`] as [string, string]] : []),
     ['Plan', c.service_type || 'Weekly'],
     ['Paid on', paidOn],
     ['Paid with', 'Card on file'],

@@ -59,7 +59,8 @@ export async function getMoneyCheck(): Promise<(MoneyCheck & { stripeOk: boolean
       sb
         .from('invoices')
         .select('customer_id, period_start, due_date, amount, status, notes, payments(amount, method, paid_at, notes)')
-        .gte('period_start', addDaysISO(since, -45))
+        // Tips and extra charges have no week on them.
+        .or(`period_start.gte.${addDaysISO(since, -45)},period_start.is.null`)
         .limit(1000),
       sb
         .from('appointments')
