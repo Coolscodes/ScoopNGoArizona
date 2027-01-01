@@ -10,6 +10,8 @@ import { isMonthlyBilled } from '@/lib/monthly-billing';
 import type { Appointment, ApptStatus, Customer, Invoice } from '@/lib/types';
 import { RouteList, type RouteStop } from '@/components/route/RouteList';
 import { DaySelector } from '@/components/route/DaySelector';
+import { MorningTexts } from '@/components/route/MorningTexts';
+import { MORNING_TEXT_TYPE, morningReminders } from '@/lib/morning-reminder';
 
 export const dynamic = 'force-dynamic';
 
@@ -110,6 +112,22 @@ async function loadStops(date: string): Promise<RouteStop[]> {
   }
 }
 
+// Null when it could not be read, so he is never told to text someone twice.
+async function loadMorningSent(ids: string[]): Promise<string[] | null> {
+  if (ids.length === 0) return [];
+  try {
+    const { data, error } = await supabaseServer()
+      .from('notifications')
+      .select('appointment_id')
+      .eq('type', MORNING_TEXT_TYPE)
+      .in('appointment_id', ids);
+    if (error) throw error;
+    return ((data ?? []) as { appointment_id: string }[]).map((n) => n.appointment_id);
+  } catch {
+    return null;
+  }
+}
+
 async function loadActiveCustomers(): Promise<{ id: string; name: string }[]> {
   try {
     const sb = supabaseServer();
@@ -137,6 +155,8 @@ export default async function RoutePage({
   const date = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : today;
 
   const [stops, activeCustomers] = await Promise.all([loadStops(date), loadActiveCustomers()]);
+  const morning = date === today ? morningReminders(stops) : null;
+  const morningSent = morning && (await loadMorningSent(morning.reminders.map((r) => r.id)));
 
   return (
     <div>
@@ -148,6 +168,12 @@ export default async function RoutePage({
       <div className="mb-5">
         <DaySelector today={today} selected={date} />
       </div>
+
+      {morning && (morningSent ? (
+        <MorningTexts {...morning} initialSent={morningSent} />
+      ) : (
+        <p className="text-sm text-danger mb-5">Could not load the good morning texts. Refresh to try again.</p>
+      ))}
 
       <RouteList
         key={date}

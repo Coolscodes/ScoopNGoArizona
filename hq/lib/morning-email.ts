@@ -118,6 +118,7 @@ export function morningText(m: Morning): string {
     ...morningSections(m).map((s) =>
       [s.title.toUpperCase(), ...(s.lines ?? []), ...(s.cards ?? []).map((c) => [`${c.name} (${c.why})`, c.contact, c.text].filter(Boolean).join('\n'))].join('\n\n')
     ),
+    ...(m.route.stops ? [`Text today's route: ${m.hqUrl}/route#morning-texts`] : []),
     `Mark texts sent in HQ. Clients: ${m.hqUrl}/dashboard  Leads: ${m.hqUrl}/leads`,
   ].join('\n\n\n');
 }
@@ -138,6 +139,9 @@ export function morningHtml(m: Morning): string {
   const link = (path: string, label: string) => `<a href="${esc(m.hqUrl)}${path}" style="color:#446b15">${label}</a>`;
   return (
     `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:520px;margin:0 auto;padding:0 24px 24px">` +
+    (m.route.stops
+      ? `<a href="${esc(m.hqUrl)}/route#morning-texts" style="display:block;text-align:center;background:#446b15;color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;padding:14px 24px;border-radius:8px;margin-top:24px">Text today's route</a>`
+      : '') +
     morningSections(m).map(section).join('') +
     `<p style="border-top:1px solid #e2e5db;margin:20px 0 0;padding-top:18px;font-size:14px;color:#5e645b">After you text someone, mark it sent in HQ: ${link('/dashboard', 'clients')} or ${link('/leads', 'leads')}.</p></div>`
   );
