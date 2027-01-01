@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
+import { QuickReplies } from '@/components/leads/QuickReplies';
 import { Button, Card, EmptyState, Input, cn } from '@/components/ui';
 import { phone as fmtPhone, fullName, shortDate, todayISO } from '@/lib/format';
 import { nextText, suggest, tracksFollowup } from '@/lib/lead-followup';
@@ -34,6 +35,7 @@ function followupLabel(l: Lead): string | null {
   const today = todayISO();
   const next = nextText(l, today);
   if (!next) return null;
+  if (next.kind === 'link') return 'Link sent, not paid';
   if (next.dueOn <= today) return 'Text due';
   if (next.kind === 'waiting') return `Back ${dayLabel(next.dueOn)}`;
   if (next.kind === 'quiet') return 'Replied';
@@ -80,11 +82,13 @@ function LeadRow({
   busy,
   onStatus,
   onConvert,
+  onLinkSent,
 }: {
   lead: Lead;
   busy: boolean;
   onStatus: (status: LeadStatus) => void;
   onConvert: () => void;
+  onLinkSent: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const info = parseLeadNotes(lead.notes);
@@ -217,11 +221,19 @@ function LeadRow({
             {info.source && <Detail label="Source">{info.source}</Detail>}
             {info.form && <Detail label="Form">{info.form}</Detail>}
           </dl>
-          {lead.status !== 'converted' && (
-            <Button variant="primary" size="md" className="mt-4" onClick={onConvert} disabled={busy}>
-              {busy ? 'Working…' : 'Convert to client'}
-            </Button>
-          )}
+          <div className="flex flex-wrap gap-2 mt-4 empty:hidden">
+            {lead.status !== 'converted' && (
+              <Button variant="primary" size="md" onClick={onConvert} disabled={busy}>
+                {busy ? 'Working…' : 'Convert to client'}
+              </Button>
+            )}
+            {(lead.status === 'new' || lead.status === 'contacted') && tracksFollowup(lead) && (
+              <Button size="md" onClick={onLinkSent} disabled={busy}>
+                I sent the signup link
+              </Button>
+            )}
+          </div>
+          {lead.status !== 'lost' && <QuickReplies lead={lead} />}
         </div>
       )}
     </li>
@@ -277,6 +289,22 @@ export function LeadsInbox({ leads }: { leads: Lead[] }) {
     setBusyId(null);
     if (!res.ok) {
       setError('Could not update status');
+      return;
+    }
+    router.refresh();
+  }
+
+  async function linkSent(id: string) {
+    setBusyId(id);
+    setError('');
+    const res = await fetch('/api/leads', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, followup: { action: 'link' } }),
+    });
+    setBusyId(null);
+    if (!res.ok) {
+      setError('Could not save that the link was sent');
       return;
     }
     router.refresh();
@@ -371,6 +399,7 @@ export function LeadsInbox({ leads }: { leads: Lead[] }) {
                 busy={busyId === l.id}
                 onStatus={(status) => setStatus(l.id, status)}
                 onConvert={() => convert(l.id)}
+                onLinkSent={() => linkSent(l.id)}
               />
             ))}
           </ul>

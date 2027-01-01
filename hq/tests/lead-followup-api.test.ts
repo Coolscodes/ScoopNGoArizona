@@ -65,3 +65,14 @@ test('refuses politely until the database update has run', async () => {
   for (const k of ['followup_step', 'followup_at', 'followup_state', 'followup_on']) delete row[k];
   assert.equal((await send({ action: 'replied' })).status, 409);
 });
+
+test('link sent saves, its texts save, and undo accepts a link step', async () => {
+  const sent = await send({ action: 'link' });
+  assert.deepEqual([sent.status, row.followup_step, row.status], [200, 10, 'contacted']);
+  const after = { ...row };
+  const nudged = await send({ action: 'sent', kind: 'link', step: 10 });
+  assert.deepEqual([nudged.status, row.followup_step], [200, 20]);
+  assert.equal((await send({ action: 'undo', prev: nudged.body.prev })).status, 200);
+  assert.deepEqual(row, after);
+  assert.equal((await send({ action: 'undo', prev: { ...nudged.body.prev, followup_step: 17 } })).status, 400);
+});

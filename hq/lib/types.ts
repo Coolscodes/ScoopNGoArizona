@@ -24,7 +24,7 @@ export interface Lead {
   notes?: string;
   status: LeadStatus;
   // Follow-up tracking (migration 007), rules in lib/lead-followup.ts.
-  followup_step?: number; // last follow-up sent, 0 to 5
+  followup_step?: number; // last follow-up sent, 0 to 5, plus 10 or 20 while they hold a signup link
   followup_at?: string | null; // when Jett last confirmed a text went out
   followup_state?: FollowupState;
   followup_on?: string | null; // YYYY-MM-DD the next one is due

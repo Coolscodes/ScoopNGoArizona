@@ -4,6 +4,7 @@
 //   POST /api/signup/link
 //     { customer_id, amount, covered_visits, free_visits, first_visit_date?, replace? }
 //     -> 200 { url, session_id, stripe_customer_id }
+//     url is /start/<token>, which does not expire (see lib/signup-link.ts)
 //     replace: true turns off any earlier link still open, and refuses (409)
 //     when a signup link was already paid. The client page sends this.
 //
@@ -23,18 +24,22 @@
 // Staff session only.
 
 import { NextResponse } from 'next/server';
-import { stripe, dollarsToCents } from '@/lib/stripe';
+import { stripe } from '@/lib/stripe';
 import { supabaseServer } from '@/lib/supabase';
 import { getCurrentUser } from '@/lib/auth';
 import { fullName, todayISO } from '@/lib/format';
 import type { Customer } from '@/lib/types';
-import { cadenceLabel, isISODate, round2 } from '@/lib/signup-plan';
-import { WEBSITE } from '@/lib/checkout-result';
-import { readPriorSignup, retireOpenLinks, signupSessions } from '@/lib/signup-link';
+import { isISODate, round2 } from '@/lib/signup-plan';
+import { ensureCardToken } from '@/lib/client-texts-data';
+import {
+  createSignupSession,
+  readPriorSignup,
+  retireOpenLinks,
+  signupSessions,
+  startUrl,
+} from '@/lib/signup-link';
 
 export const dynamic = 'force-dynamic';
-
-const ORIGIN = process.env.NEXT_PUBLIC_BASE_URL || 'https://hq.scoopngoarizona.com';
 
 function num(value: unknown, fallback: number): number {
   const n = typeof value === 'number' ? value : parseFloat(String(value));
@@ -150,63 +155,18 @@ export async function POST(request: Request) {
         .eq('id', customer.id);
     }
 
-    const freq = customer.frequency_weeks && customer.frequency_weeks > 0 ? customer.frequency_weeks : 1;
-    const paidVisits = Math.max(0, covered - free);
-    const description = covered
-      ? `${covered} visits${free ? `, first ${free > 1 ? `${free} ` : ''}free` : ''}, then ${
-          customer.price_per_visit ? `$${customer.price_per_visit}` : 'your rate'
-        } every ${cadenceLabel(freq)}`
-      : 'Signup';
-
-    const session = await sk.checkout.sessions.create({
-      customer: stripeCustomerId,
-      mode: 'payment',
-      payment_method_types: ['card'],
-      line_items: [
-        {
-          quantity: 1,
-          price_data: {
-            currency: 'usd',
-            unit_amount: dollarsToCents(amount),
-            product_data: {
-              name: 'Scoop N Go Arizona signup',
-              description,
-              images: ['https://www.scoopngoarizona.com/scoopngo-logo-shield.png'],
-            },
-          },
-        },
-      ],
-      // This is the whole point: keep the card she pays with, so the ongoing
-      // visits can be charged later without asking her for it again.
-      payment_intent_data: {
-        setup_future_usage: 'off_session',
-        description: `Scoop N Go Arizona signup: ${name}`,
-        metadata: {
-          customer_id: customer.id,
-          customer_name: name,
-          signup: 'true',
-        },
-      },
-      success_url: `${ORIGIN}/payment-success?type=intro&session_id={CHECKOUT_SESSION_ID}`,
-      // The client sees this page, so never send them to the staff login.
-      cancel_url: `${WEBSITE}/`,
-      // Read back by /api/signup/confirm, so the weeks it books do not depend
-      // on whatever the browser happens to be holding at the time.
-      metadata: {
-        customer_id: customer.id,
-        customer_name: name,
-        signup: 'true',
-        signup_amount: String(amount),
-        covered_visits: String(covered),
-        free_visits: String(free),
-        paid_visits: String(paidVisits),
-        first_visit: firstVisit,
-      },
-    });
-
+    const token = await ensureCardToken(sb, customer);
+    if (!token) throw new Error('Could not make their link. Try again.');
+    const session = await createSignupSession(
+      sk,
+      customer,
+      stripeCustomerId,
+      { amount, covered_visits: covered, free_visits: free, first_visit: firstVisit },
+      token
+    );
     if (!session.url) throw new Error('Stripe did not return a Checkout URL');
     return NextResponse.json({
-      url: session.url,
+      url: startUrl(token),
       session_id: session.id,
       stripe_customer_id: stripeCustomerId,
     });

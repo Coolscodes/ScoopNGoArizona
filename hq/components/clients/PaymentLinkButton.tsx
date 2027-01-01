@@ -14,8 +14,8 @@ import {
 import type { PriorSignup } from '@/lib/signup-link';
 
 // A fresh signup payment link for a client who is already on the books. The
-// signup screen only makes one right after adding a client, and those links die
-// after 24 hours. Fills in the offer from their last link, and everything can be
+// signup screen only makes one right after adding a client. The link itself does
+// not expire, so this is for changing the offer. Fills in the offer from their last link, and everything can be
 // changed. When they pay, the Stripe webhook books the weeks.
 export function PaymentLinkButton({
   customerId,
@@ -79,8 +79,8 @@ export function PaymentLinkButton({
         !offer
           ? 'No earlier link found, so fill in the offer.'
           : offer.status === 'open'
-          ? 'Filled in from their last link. Making a new one turns that one off.'
-          : 'Filled in from their last link, which has expired.'
+          ? 'Filled in from their last link, which still works. Save a new offer only if something changed.'
+          : 'Filled in from their last link.'
       );
       setUrl(null);
       setOpen(true);
@@ -140,7 +140,7 @@ export function PaymentLinkButton({
         <div className="max-h-[70vh] overflow-y-auto">
           {url ? (
             <>
-              <FormField label="The text to send" hint="This link works for 24 hours.">
+              <FormField label="The text to send" hint="This link does not expire.">
                 <Textarea readOnly value={message} rows={8} />
               </FormField>
               <div className="flex items-center gap-2 flex-wrap">

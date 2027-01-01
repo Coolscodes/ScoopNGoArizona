@@ -10,8 +10,10 @@ import { supabaseServer } from '@/lib/supabase';
 import { todayISO } from '@/lib/format';
 import {
   afterLater,
+  afterLink,
   afterReplied,
   afterSent,
+  isFollowupStep,
   nextText,
   tracksFollowup,
   type FollowupPatch,
@@ -140,6 +142,7 @@ export async function PATCH(request: Request) {
 
 // What Jett tapped on the Follow up today list:
 //   { action: 'sent', kind, step }   the text he confirms he sent
+//   { action: 'link' }               he sent them the signup link
 //   { action: 'replied' }            they answered
 //   { action: 'later', on }          they asked us to come back on a date
 //   { action: 'lost' }               stop for good
@@ -172,7 +175,9 @@ async function saveFollowup(lead: Lead, input: unknown): Promise<NextResponse> {
       if (!next || next.kind !== f.kind || next.step !== f.step) {
         return bad('This lead already moved on', 409);
       }
-      patch = afterSent(next, today, new Date());
+      patch = afterSent(lead, next, today, new Date());
+    } else if (f.action === 'link') {
+      patch = afterLink(lead, today, new Date());
     } else if (f.action === 'replied') {
       patch = afterReplied(lead, today);
     } else if (f.action === 'lost') {
@@ -202,9 +207,7 @@ function readPatch(raw: unknown): FollowupPatch | null {
   const p = raw as FollowupPatch;
   const ok =
     STATUSES.includes(p.status) &&
-    Number.isInteger(p.followup_step) &&
-    p.followup_step >= 0 &&
-    p.followup_step <= 5 &&
+    isFollowupStep(p.followup_step) &&
     ['active', 'replied', 'waiting'].includes(p.followup_state) &&
     (p.followup_on === null || isISODate(p.followup_on)) &&
     (p.followup_at === null || Number.isFinite(Date.parse(String(p.followup_at))));

@@ -4,6 +4,7 @@
 // Prices set by Jett on 2026-12-28. The website still shows the older 3 and 4
 // dog prices on purpose, so these are NOT the same as PRICE_TABLE in index.html.
 
+import { normalizeZip } from './service-area';
 import { addDaysISO, weekdayName } from './signup-plan';
 
 export type Plan = 'weekly' | 'biweekly' | 'monthly' | 'onetime';
@@ -14,7 +15,10 @@ const PRICES: Record<Exclude<Plan, 'onetime'>, readonly [number, number, number,
   monthly: [45, 55, 60, 70],
 };
 const ONE_TIME_EXTRA = 10; // a one time cleanup is the monthly price plus this
-export const PREPAID_VISITS = 3;
+/** Visits the signup pays for, after the free one. What Jett's closed clients paid. */
+export function prepaidVisits(plan: Plan): number {
+  return plan === 'biweekly' ? 2 : 3;
+}
 
 export interface Dogs {
   count: number;
@@ -47,7 +51,7 @@ export function visitPrice(plan: Plan, dogs: Dogs): number {
   return plan === 'onetime' ? PRICES.monthly[i] + ONE_TIME_EXTRA : PRICES[plan][i];
 }
 
-/** First cleanup free, then 3 visits prepaid. Weekly and every other week only. */
+/** First cleanup free, then a few visits prepaid. Weekly and every other week only. */
 export function hasFreeFirst(plan: Plan): boolean {
   return plan === 'weekly' || plan === 'biweekly';
 }
@@ -63,9 +67,13 @@ const ROUTE_DAYS: Record<string, readonly number[]> = {
   'apache junction': [5],
 };
 
+// Zips that run on a different day than the rest of their city. 85212 is far
+// southeast Mesa, next to Queen Creek, so it goes with the Friday route.
+const ROUTE_DAYS_BY_ZIP: Record<string, readonly number[]> = { '85212': [5] };
+
 /** The next day we are in this city, tomorrow at the earliest. Null when unknown. */
-export function nextRouteDay(city: string, todayISO: string): string | null {
-  const days = ROUTE_DAYS[city.trim().toLowerCase()];
+export function nextRouteDay(city: string, todayISO: string, zip?: string | null): string | null {
+  const days = ROUTE_DAYS_BY_ZIP[normalizeZip(zip)] ?? ROUTE_DAYS[city.trim().toLowerCase()];
   if (!days) return null;
   for (let i = 1; i <= 7; i++) {
     const iso = addDaysISO(todayISO, i);

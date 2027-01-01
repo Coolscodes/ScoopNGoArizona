@@ -28,8 +28,8 @@ async function completedVisits(sb: Supa): Promise<{ customer_id: string; day: st
   }
 }
 
-/** A card link that keeps working, unlike Stripe's own, which die in a day. */
-async function ensureCardToken(sb: Supa, client: TextClient): Promise<string | null> {
+/** The code in a client's own links, which keep working. Stripe's die in a day. */
+export async function ensureCardToken(sb: Supa, client: Pick<TextClient, 'id' | 'portal_token'>): Promise<string | null> {
   if (client.portal_token) return client.portal_token;
   const { data } = await sb
     .from('customers')

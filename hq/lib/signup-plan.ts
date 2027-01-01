@@ -51,13 +51,13 @@ export const PRESETS: SignupPreset[] = [
   {
     key: 'biweekly-free-first',
     label: 'Bi-weekly, first visit free',
-    hint: '$25 a visit. $75 today covers 4 visits.',
+    hint: '$25 a visit. $50 today covers 3 visits.',
     plan: {
       price_per_visit: 25,
       frequency_weeks: 2,
-      covered_visits: 4,
+      covered_visits: 3,
       free_visits: 1,
-      signup_total: 75,
+      signup_total: 50,
     },
   },
   {

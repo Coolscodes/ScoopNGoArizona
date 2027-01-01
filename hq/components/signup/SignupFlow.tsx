@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button, Card, CardBody, FormField, Input, Select, Textarea, useToast } from '@/components/ui';
+import { smsLink } from '@/lib/lead-reply';
+import { paidText } from '@/lib/lead-texts';
 import { useCopyableLink } from '@/components/clients/useCardSetupLink';
 import { money, todayISO } from '@/lib/format';
 import type { Customer } from '@/lib/types';
@@ -554,6 +556,14 @@ export function SignupFlow() {
                     <p className="text-sm text-brand font-bold mb-2">
                       That card is saved on file. Charge it from her client page after each cleanup.
                     </p>
+                  )}
+                  {smsLink(created.client.phone, 'x') && (
+                    <a
+                      href={smsLink(created.client.phone, paidText(created.client.first_name))}
+                      className="inline-flex items-center rounded-[7px] bg-brand text-white px-4 py-2.5 mb-3 text-[0.82rem] font-heading font-bold hover:bg-brand-dark"
+                    >
+                      Text them they&apos;re all set
+                    </a>
                   )}
                   <VisitList visits={collected.weeks} />
                   <p className="text-sm text-muted mt-3">

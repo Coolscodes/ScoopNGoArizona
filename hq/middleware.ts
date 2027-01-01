@@ -11,6 +11,8 @@ const PUBLIC_PREFIXES = [
   '/quote/', // public quote approval page
   '/my-account', // customer portal page
   '/card/', // update card page we text to clients (token-gated in the page)
+  '/start/', // signup page we text to new clients (token-gated in the page)
+  '/api/signup/start', // opens Stripe from that page (token-gated in handler)
   '/payment-success', // where Stripe sends clients after they pay
   '/api/portal', // portal lookup + skip (token-gated in handler)
   '/api/quotes/', // PUBLIC quote-token routes only, NOT the staff /api/quotes list

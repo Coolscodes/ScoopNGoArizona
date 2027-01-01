@@ -130,7 +130,7 @@ export function morningHtml(m: Morning): string {
     `<div style="border-top:1px solid #e2e5db;padding:18px 0">` +
     p('font-size:17px;font-weight:700;color:#171a15', esc(c.name)) +
     p('margin:2px 0 10px;font-size:14px;color:#5e645b', esc(c.why)) +
-    p('margin:0 0 14px;font-size:15px;line-height:1.5;color:#171a15', esc(c.text)) +
+    p('margin:0 0 14px;font-size:15px;line-height:1.5;color:#171a15;white-space:pre-line', esc(c.text)) +
     `<a href="${esc(c.href ?? '')}" style="display:inline-block;background:#446b15;color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;padding:12px 24px;border-radius:8px">${esc(c.button ?? '')}</a></div>`;
   const section = (s: Section) =>
     `<h2 style="margin:28px 0 10px;font-size:20px;color:#171a15">${esc(s.title)}</h2>` +

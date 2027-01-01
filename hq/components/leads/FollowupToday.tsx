@@ -2,9 +2,11 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { QuickReplies } from '@/components/leads/QuickReplies';
 import { Button, Card, cn } from '@/components/ui';
 import { fullName, todayISO } from '@/lib/format';
 import {
+  callFirst,
   reasonFor,
   todaysList,
   tracksFollowup,
@@ -26,13 +28,13 @@ export function FollowupToday({ leads }: { leads: Lead[] }) {
   const router = useRouter();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [undo, setUndo] = useState<{ id: string; label: string; prev: FollowupPatch } | null>(null);
+  const [undo, setUndo] = useState<{ id: string; label: string; prev: FollowupPatch; tel?: string } | null>(null);
 
   if (!leads.some(tracksFollowup)) return null;
   const today = todayISO();
   const list = todaysList(leads, today);
 
-  async function save(id: string, body: Body, label?: string) {
+  async function save(id: string, body: Body, label?: string, tel?: string) {
     setBusyId(id);
     setError('');
     try {
@@ -43,7 +45,7 @@ export function FollowupToday({ leads }: { leads: Lead[] }) {
       });
       const data = (await res.json()) as { error?: string; prev?: FollowupPatch };
       if (!res.ok) throw new Error(data.error);
-      setUndo(label && data.prev ? { id, label, prev: data.prev } : null);
+      setUndo(label && data.prev ? { id, label, prev: data.prev, tel } : null);
     } catch (err) {
       setError((err as Error).message || 'Could not save that. Try again.');
     }
@@ -62,6 +64,11 @@ export function FollowupToday({ leads }: { leads: Lead[] }) {
         {undo && (
           <p className="text-sm text-ink mb-3">
             {undo.label}{' '}
+            {undo.tel && (
+              <a href={undo.tel} className="font-bold text-brand underline px-1 py-1">
+                Call
+              </a>
+            )}
             <button
               type="button"
               disabled={busyId !== null}
@@ -86,7 +93,7 @@ export function FollowupToday({ leads }: { leads: Lead[] }) {
                 item={s}
                 today={today}
                 busy={busyId === s.lead.id}
-                onSave={(body, label) => save(s.lead.id, body, label)}
+                onSave={(body, label, tel) => save(s.lead.id, body, label, tel)}
               />
             ))}
           </ul>
@@ -105,7 +112,7 @@ function FollowupRow({
   item: Suggestion;
   today: string;
   busy: boolean;
-  onSave: (body: Body, label: string) => void;
+  onSave: (body: Body, label: string, tel?: string) => void;
 }) {
   const [opened, setOpened] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -114,6 +121,7 @@ function FollowupRow({
   const name = fullName(lead) || 'Unnamed';
   const first = lead.first_name || 'This lead';
   const tel = telLink(lead.phone);
+  const call = tel && callFirst(next);
   const dateId = `later-${lead.id}`;
 
   return (
@@ -122,16 +130,27 @@ function FollowupRow({
         <span className="font-heading font-bold text-ink">{name}</span>
         <span className="text-sm text-muted">{reasonFor(item, today)}</span>
       </div>
-      <p className="text-[0.95rem] text-ink mt-1.5 max-w-2xl break-words">{text}</p>
+      <p className="text-[0.95rem] text-ink mt-1.5 max-w-2xl break-words whitespace-pre-line">{text}</p>
 
       <div className="flex flex-wrap items-center gap-2 mt-3">
+        {call && (
+          <a href={tel} className={cn(LINK, 'bg-brand text-white hover:bg-brand-dark')}>
+            Call {first}
+          </a>
+        )}
         {opened ? (
           <>
             <Button
               variant="primary"
               disabled={busy}
               onClick={() =>
-                onSave({ action: 'sent', kind: next.kind, step: next.step }, `Marked ${first} as sent.`)
+                next.kind === 'first' && tel
+                  ? onSave(
+                      { action: 'sent', kind: next.kind, step: next.step },
+                      `Marked ${first} as sent. If they don't answer in 5 minutes, call them.`,
+                      tel
+                    )
+                  : onSave({ action: 'sent', kind: next.kind, step: next.step }, `Marked ${first} as sent.`)
               }
             >
               {busy ? 'Saving…' : 'I sent it'}
@@ -144,29 +163,43 @@ function FollowupRow({
           <a
             href={href}
             onClick={() => setOpened(true)}
-            className={cn(LINK, 'bg-brand text-white hover:bg-brand-dark')}
+            className={cn(
+              LINK,
+              call
+                ? 'border border-line text-ink hover:border-brand hover:text-brand'
+                : 'bg-brand text-white hover:bg-brand-dark'
+            )}
           >
             {via === 'text' ? 'Text' : 'Email'} {first}
           </a>
         )}
-        {tel && (
+        {tel && !call && (
           <a href={tel} className={cn(LINK, 'border border-line text-ink hover:border-brand hover:text-brand')}>
             Call
           </a>
         )}
-        <span className="flex flex-wrap -ml-4 sm:ml-auto">
+        <span className="flex flex-wrap -ml-2.5 sm:ml-auto">
           <Button
-            variant="ghost"
+            variant="ghost" className="!px-2.5"
             disabled={busy}
             onClick={() => onSave({ action: 'replied' }, `Paused ${first} for 3 days.`)}
           >
             Replied
           </Button>
-          <Button variant="ghost" disabled={busy} aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
+          {next.kind !== 'link' && (
+          <Button
+            variant="ghost" className="!px-2.5"
+            disabled={busy}
+            onClick={() => onSave({ action: 'link' }, `Marked the signup link as sent to ${first}.`)}
+          >
+            Link sent
+          </Button>
+          )}
+          <Button variant="ghost" className="!px-2.5" disabled={busy} aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
             Not now
           </Button>
           <Button
-            variant="ghost"
+            variant="ghost" className="!px-2.5"
             disabled={busy}
             onClick={() => onSave({ action: 'lost' }, `Marked ${first} as lost.`)}
           >
@@ -174,6 +207,8 @@ function FollowupRow({
           </Button>
         </span>
       </div>
+
+      <QuickReplies lead={lead} />
 
       {picking && (
         <div className="flex flex-wrap items-end gap-2 mt-3">

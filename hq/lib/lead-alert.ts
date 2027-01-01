@@ -101,7 +101,7 @@ export function alertText(lead: LeadAlert): string {
   if (isOneTime(lead)) {
     lines.push(``, `Note: they picked a one time cleanup, which does not qualify`);
     lines.push(`for the free first cleanup. Quote the one time price, then offer`);
-    lines.push(`weekly as the cheaper option.`);
+    lines.push(`every other week, which does.`);
   }
   if (!lead.suspectPhone) {
     lines.push(``, `--`, `Text to send back:`, ``, replyText(lead));
@@ -170,7 +170,7 @@ export function alertHtml(lead: LeadAlert): string {
   const oneTime = isOneTime(lead)
     ? `<p style="margin:20px 0 0;padding:12px;background:#fffbeb;border-left:3px solid #f59e0b;` +
       `color:#78350f;font-size:14px">They picked a one time cleanup, which does not qualify for ` +
-      `the free first cleanup. Quote the one time price, then offer weekly as the cheaper option.</p>`
+      `the free first cleanup. Quote the one time price, then offer every other week, which does.</p>`
     : '';
 
   return (
