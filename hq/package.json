@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --import tsx --test tests/meta-lead.test.ts tests/receipt.test.ts tests/route-day.test.ts tests/route-optimize.test.ts tests/signup-webhook.test.ts tests/signup-link.test.ts tests/money-check.test.ts tests/skip-archive.test.ts tests/website-purchase.test.ts tests/lead-notes.test.ts tests/lead-followup.test.ts tests/lead-followup-api.test.ts tests/client-texts.test.ts tests/morning.test.ts tests/client-texts-api.test.ts tests/visit-generator.test.ts tests/time-left.test.ts tests/auto-optimize.test.ts tests/flex-charge.test.ts",
+    "test": "node --import tsx --test tests/meta-lead.test.ts tests/receipt.test.ts tests/route-day.test.ts tests/route-optimize.test.ts tests/signup-webhook.test.ts tests/signup-link.test.ts tests/money-check.test.ts tests/skip-archive.test.ts tests/website-purchase.test.ts tests/lead-notes.test.ts tests/lead-followup.test.ts tests/lead-followup-api.test.ts tests/client-texts.test.ts tests/morning.test.ts tests/client-texts-api.test.ts tests/visit-generator.test.ts tests/time-left.test.ts tests/auto-optimize.test.ts tests/flex-charge.test.ts tests/checkout-result.test.ts",
     "import-meta-leads": "node --env-file=.env.local --import tsx scripts/import-meta-leads.ts"
   },
   "dependencies": {

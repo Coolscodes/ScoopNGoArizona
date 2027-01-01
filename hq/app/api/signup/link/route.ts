@@ -29,11 +29,12 @@ import { getCurrentUser } from '@/lib/auth';
 import { fullName, todayISO } from '@/lib/format';
 import type { Customer } from '@/lib/types';
 import { cadenceLabel, isISODate, round2 } from '@/lib/signup-plan';
+import { WEBSITE } from '@/lib/checkout-result';
 import { readPriorSignup, retireOpenLinks, signupSessions } from '@/lib/signup-link';
 
 export const dynamic = 'force-dynamic';
 
-const ORIGIN = process.env.NEXT_PUBLIC_BASE_URL || 'https://scoopngoarizona.com';
+const ORIGIN = process.env.NEXT_PUBLIC_BASE_URL || 'https://hq.scoopngoarizona.com';
 
 function num(value: unknown, fallback: number): number {
   const n = typeof value === 'number' ? value : parseFloat(String(value));
@@ -186,8 +187,9 @@ export async function POST(request: Request) {
           signup: 'true',
         },
       },
-      success_url: `${ORIGIN}/payment-success?type=intro&name=${encodeURIComponent(name)}`,
-      cancel_url: `${ORIGIN}/`,
+      success_url: `${ORIGIN}/payment-success?type=intro&session_id={CHECKOUT_SESSION_ID}`,
+      // The client sees this page, so never send them to the staff login.
+      cancel_url: `${WEBSITE}/`,
       // Read back by /api/signup/confirm, so the weeks it books do not depend
       // on whatever the browser happens to be holding at the time.
       metadata: {

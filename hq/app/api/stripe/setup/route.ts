@@ -31,13 +31,14 @@
 import { NextResponse } from 'next/server';
 import { stripe } from '@/lib/stripe';
 import { supabaseServer } from '@/lib/supabase';
+import { WEBSITE } from '@/lib/checkout-result';
 import { getCurrentUser } from '@/lib/auth';
 import type { Customer } from '@/lib/types';
 import { fullName } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
 
-const ORIGIN = process.env.NEXT_PUBLIC_BASE_URL || 'https://scoopngoarizona.com';
+const ORIGIN = process.env.NEXT_PUBLIC_BASE_URL || 'https://hq.scoopngoarizona.com';
 
 // Staff = a logged-in session (the "Send card setup link" button) OR the
 // CRON_SECRET (Bearer / x-cron-secret). Staff may act for any customer; the
@@ -114,11 +115,9 @@ async function createSetupSession(
     customer: stripeCustomerId,
     mode: 'setup',
     payment_method_types: ['card'],
-    success_url: `${ORIGIN}/payment-success?type=card_saved&name=${encodeURIComponent(
-      customerName
-    )}`,
+    success_url: `${ORIGIN}/payment-success?type=card_saved&session_id={CHECKOUT_SESSION_ID}`,
     // The client sees this page, so never send them to a staff login.
-    cancel_url: `${ORIGIN}/`,
+    cancel_url: `${WEBSITE}/`,
     metadata: {
       customer_id: customer.id,
       customer_name: customerName,
